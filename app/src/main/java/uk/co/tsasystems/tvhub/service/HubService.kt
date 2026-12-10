@@ -169,6 +169,13 @@ class HubService : LifecycleService() {
         // only while nobody is using the TV (screen off or screensaver showing, nothing playing).
         uk.co.tsasystems.tvhub.update.Updater.init(applicationContext)
         uk.co.tsasystems.tvhub.media.UrlPlayer.init(applicationContext)
+        // Keep the "Show camera" options in step with Home Assistant's cameras.
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            while (true) {
+                delay(10 * 60_000L)
+                if (uk.co.tsasystems.tvhub.overlay.CameraCatalog.refresh(force = true)) esphome?.refreshEntities()
+            }
+        }
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             delay(90_000L)
             while (true) {

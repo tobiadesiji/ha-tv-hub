@@ -359,6 +359,7 @@ object OverlayManager {
     }
 
     fun closeCamera() {
+        CameraCatalog.closed()
         main.removeCallbacks(cameraTimeout)
         player?.release()
         player = null

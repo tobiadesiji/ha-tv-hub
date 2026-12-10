@@ -125,6 +125,7 @@ class EspHomeServer(private val context: Context) {
     private val kVolume = keyFor("volume")
     private val kLaunchApp = keyFor("launch_app")
     private val kDashboard = keyFor("dashboard")
+    private val kShowCamera = keyFor("show_camera")
     private val kOpenUrl = keyFor("open_url")
     private val kEvent = keyFor("notification_action")
     private val kAdminUrl = keyFor("admin_url")
@@ -139,6 +140,7 @@ class EspHomeServer(private val context: Context) {
     private val extraButtons = listOf(
         Triple("reload", "Reload web view", "mdi:refresh"),
         Triple("close_overlays", "Close pop-ups", "mdi:close-box-multiple"),
+        Triple("close_camera", "Close camera", "mdi:cctv-off"),
         Triple("pair", "Pair with phone", "mdi:qrcode"),
         Triple("voice_talk", "Talk to Assist", "mdi:microphone"),
     )
@@ -577,6 +579,7 @@ class EspHomeServer(private val context: Context) {
                 SELECT_CMD -> when (msg.fixed32(1)) {
                     kLaunchApp -> CommandRouter.handleSet(context, "launch_app", msg.string(2))
                     kDashboard -> CommandRouter.handleSet(context, "dashboard", msg.string(2))
+                    kShowCamera -> uk.co.tsasystems.tvhub.overlay.CameraCatalog.show(context, msg.string(2))
                 }
                 TEXT_CMD -> if (msg.fixed32(1) == kOpenUrl) {
                     CommandRouter.handleSet(context, "open_url", msg.string(2))
@@ -681,6 +684,12 @@ class EspHomeServer(private val context: Context) {
             )
             send(LIST_SELECT, base("launch_app", "Launch app", "").string(5, "mdi:apps").strings(6, appLabels()))
             send(LIST_SELECT, base("dashboard", "Dashboard", "").string(5, "mdi:view-dashboard").strings(6, dashboardNames()))
+            uk.co.tsasystems.tvhub.overlay.CameraCatalog.refresh()
+            send(
+                LIST_SELECT,
+                base("show_camera", "Show camera", "").string(5, "mdi:cctv")
+                    .strings(6, uk.co.tsasystems.tvhub.overlay.CameraCatalog.options()),
+            )
             send(LIST_TEXT, base("open_url", "Open URL", "").string(5, "mdi:web").uint32(9, 255))
             send(
                 LIST_EVENT,
@@ -772,6 +781,7 @@ class EspHomeServer(private val context: Context) {
                 else ProtoWriter().fixed32(1, kLaunchApp).bool(3, true),
             )
             send(SELECT_STATE, ProtoWriter().fixed32(1, kDashboard).bool(3, true))
+            send(SELECT_STATE, ProtoWriter().fixed32(1, kShowCamera).string(2, uk.co.tsasystems.tvhub.overlay.CameraCatalog.showing))
             send(TEXT_STATE, ProtoWriter().fixed32(1, kOpenUrl).bool(3, true))
         }
 

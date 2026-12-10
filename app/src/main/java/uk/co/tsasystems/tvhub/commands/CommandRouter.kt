@@ -101,7 +101,15 @@ object CommandRouter {
             }
 
             "notify" -> OverlayManager.showNotification(context, cmd)
-            "camera" -> OverlayManager.showCamera(context, cmd)
+            "camera" -> {
+                // `entity` (or a stream given as camera.xxx) picks the best stream for an HA camera.
+                val entity = cmd.optString("entity").ifBlank { cmd.optString("stream").takeIf { it.startsWith("camera.") } ?: "" }
+                if (entity.isNotBlank() && cmd.optString("url").isBlank()) {
+                    uk.co.tsasystems.tvhub.overlay.CameraCatalog.show(context, entity, cmd.optInt("duration", 60))
+                } else {
+                    OverlayManager.showCamera(context, cmd)
+                }
+            }
             "close_camera" -> OverlayManager.closeCamera()
             "close_notification" -> OverlayManager.closeNotification()
             "close_overlays" -> OverlayManager.closeAll()

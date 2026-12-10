@@ -32,7 +32,7 @@ fast forward, volume, mute) and these actions for automations and scripts:
 | `esphome.<tv>_launch_app` | `app`: label or package name |
 | `esphome.<tv>_open_url` / `_open_dashboard` | `url` / `path` |
 | `esphome.<tv>_notify` | `title`, `message`, `duration` |
-| `esphome.<tv>_show_camera` | `stream`, `title`, `duration` |
+| `esphome.<tv>_show_camera` | `stream` (a go2rtc stream name, or a camera entity such as `camera.front_door`), `title`, `duration` |
 | `esphome.<tv>_command` | `json`: any JSON command below |
 
 Pop-up button presses also fire a Home Assistant event, `esphome.tvhub_notification_action`, with
@@ -58,6 +58,14 @@ With MQTT the entities are:
 | `button.<tv>_home / _back / _reload / _close_overlays` | Remote-style actions |
 
 `<tv>` is the node id you give the TV (for example `living_room_tv`).
+
+### Cameras
+
+The **Show camera** select lists Home Assistant's cameras; picking one pops it up on the TV until you
+choose *None* or press **Close camera** (both work from dashboards and automations). Each camera plays
+from go2rtc over RTSP when go2rtc (port 1984 on the Home Assistant host, as with Frigate) has a stream of
+the same name, which has the least delay; otherwise from Home Assistant's own HLS stream. The list
+refreshes every 10 minutes.
 
 ### Media player and remote buttons
 
