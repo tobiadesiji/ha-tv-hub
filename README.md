@@ -59,10 +59,18 @@ With MQTT the entities are:
 
 `<tv>` is the node id you give the TV (for example `living_room_tv`).
 
+### Pop-ups from the device page
+
+Type into **Pop-up message** (and optionally **Pop-up title**) on the TV's device page or a dashboard and
+press Enter: it shows on the TV for **Pop-up duration** seconds. **Show pop-up** shows it again, and
+**Close pop-ups** clears it. For buttons, images and actions use `esphome.<tv>_notify` or the `notify`
+command.
+
 ### Cameras
 
 The **Show camera** select lists Home Assistant's cameras; picking one pops it up on the TV until you
-choose *None* or press **Close camera** (both work from dashboards and automations). Each camera plays
+choose *None* or press **Close camera** (both work from dashboards and automations). **Show camera**
+shows the camera picked last (or the first one). Each camera plays
 from go2rtc over RTSP when go2rtc (port 1984 on the Home Assistant host, as with Frigate) has a stream of
 the same name, which has the least delay; otherwise from Home Assistant's own HLS stream. The list
 refreshes every 10 minutes.

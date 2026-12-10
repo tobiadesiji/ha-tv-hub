@@ -127,6 +127,9 @@ class EspHomeServer(private val context: Context) {
     private val kDashboard = keyFor("dashboard")
     private val kShowCamera = keyFor("show_camera")
     private val kOpenUrl = keyFor("open_url")
+    private val kPopupTitle = keyFor("popup_title")
+    private val kPopupMessage = keyFor("popup_message")
+    private val kPopupSeconds = keyFor("popup_seconds")
     private val kEvent = keyFor("notification_action")
     private val kAdminUrl = keyFor("admin_url")
     private val kWakeWord = keyFor("wake_word")
@@ -140,6 +143,8 @@ class EspHomeServer(private val context: Context) {
     private val extraButtons = listOf(
         Triple("reload", "Reload web view", "mdi:refresh"),
         Triple("close_overlays", "Close pop-ups", "mdi:close-box-multiple"),
+        Triple("show_popup", "Show pop-up", "mdi:message-badge"),
+        Triple("show_camera", "Show camera", "mdi:cctv"),
         Triple("close_camera", "Close camera", "mdi:cctv-off"),
         Triple("pair", "Pair with phone", "mdi:qrcode"),
         Triple("voice_talk", "Talk to Assist", "mdi:microphone"),
@@ -573,7 +578,10 @@ class EspHomeServer(private val context: Context) {
                     }
                 }
                 MEDIA_PLAYER_CMD -> if (msg.fixed32(1) == kMedia) handleMediaCommand(msg)
-                NUMBER_CMD -> if (msg.fixed32(1) == kVolume) {
+                NUMBER_CMD -> if (msg.fixed32(1) == kPopupSeconds) {
+                    Prefs.setInternal("popup_seconds", msg.float(2).toInt().toString())
+                    pushStates()
+                } else if (msg.fixed32(1) == kVolume) {
                     CommandRouter.handleSet(context, "volume", msg.float(2).toString())
                 }
                 SELECT_CMD -> when (msg.fixed32(1)) {
@@ -581,8 +589,18 @@ class EspHomeServer(private val context: Context) {
                     kDashboard -> CommandRouter.handleSet(context, "dashboard", msg.string(2))
                     kShowCamera -> uk.co.tsasystems.tvhub.overlay.CameraCatalog.show(context, msg.string(2))
                 }
-                TEXT_CMD -> if (msg.fixed32(1) == kOpenUrl) {
-                    CommandRouter.handleSet(context, "open_url", msg.string(2))
+                TEXT_CMD -> when (msg.fixed32(1)) {
+                    kOpenUrl -> CommandRouter.handleSet(context, "open_url", msg.string(2))
+                    kPopupTitle -> {
+                        Prefs.setInternal("popup_title", msg.string(2))
+                        pushStates()
+                    }
+                    kPopupMessage -> {
+                        // Typing a message (and pressing Enter in HA) shows it right away.
+                        Prefs.setInternal("popup_message", msg.string(2))
+                        pushStates()
+                        if (msg.string(2).isNotBlank()) CommandRouter.run(context, JSONObject().put("action", "show_popup"))
+                    }
                 }
                 BUTTON_CMD -> buttonKeys[msg.fixed32(1)]?.let { id ->
                     if (id.startsWith("remote_")) {
@@ -682,6 +700,16 @@ class EspHomeServer(private val context: Context) {
                     .string(11, "%")
                     .enumValue(12, 2),
             )
+            send(LIST_TEXT, base("popup_title", "Pop-up title", "").string(5, "mdi:format-title").uint32(9, 120))
+            send(LIST_TEXT, base("popup_message", "Pop-up message", "").string(5, "mdi:message-text").uint32(9, 255))
+            send(
+                LIST_NUMBER,
+                base("popup_seconds", "Pop-up duration", "")
+                    .string(5, "mdi:timer-outline")
+                    .float(6, 3f).float(7, 600f).float(8, 1f)
+                    .string(11, "s")
+                    .enumValue(12, 1),
+            )
             send(LIST_SELECT, base("launch_app", "Launch app", "").string(5, "mdi:apps").strings(6, appLabels()))
             send(LIST_SELECT, base("dashboard", "Dashboard", "").string(5, "mdi:view-dashboard").strings(6, dashboardNames()))
             uk.co.tsasystems.tvhub.overlay.CameraCatalog.refresh()
@@ -768,6 +796,9 @@ class EspHomeServer(private val context: Context) {
                     .string(10, latest?.pageUrl ?: "https://github.com/tobiadesiji/ha-tv-hub/releases"),
             )
             if (Prefs.voiceEnabled) send(SWITCH_STATE, ProtoWriter().fixed32(1, kWakeWord).bool(2, Prefs.wakeWordEnabled))
+            send(TEXT_STATE, ProtoWriter().fixed32(1, kPopupTitle).string(2, Prefs.getRaw("popup_title")))
+            send(TEXT_STATE, ProtoWriter().fixed32(1, kPopupMessage).string(2, Prefs.getRaw("popup_message")))
+            send(NUMBER_STATE, ProtoWriter().fixed32(1, kPopupSeconds).float(2, (Prefs.getRaw("popup_seconds").toIntOrNull() ?: 15).toFloat()))
             val vol = DeviceState.volumePercent.value
             send(
                 NUMBER_STATE,

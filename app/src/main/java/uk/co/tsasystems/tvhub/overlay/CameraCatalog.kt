@@ -119,6 +119,7 @@ object CameraCatalog {
                 Log.w(TAG, "Can't play ${cam.entityId}")
                 return@thread
             }
+            Prefs.setInternal("last_camera", cam.entityId)
             val cmd = JSONObject().put("action", "camera").put("url", url).put("title", cam.name).put("duration", duration)
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 OverlayManager.showCamera(context, cmd)

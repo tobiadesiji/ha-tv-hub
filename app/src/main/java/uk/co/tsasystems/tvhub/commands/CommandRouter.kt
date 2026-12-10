@@ -101,6 +101,30 @@ object CommandRouter {
             }
 
             "notify" -> OverlayManager.showNotification(context, cmd)
+            "show_popup" -> {
+                // The message, title and duration set from Home Assistant's text and number entities.
+                val message = cmd.optString("message").ifBlank { Prefs.getRaw("popup_message") }
+                if (message.isBlank()) {
+                    Log.w(TAG, "No pop-up message set")
+                } else {
+                    OverlayManager.showNotification(
+                        context,
+                        JSONObject().put("action", "notify")
+                            .put("title", cmd.optString("title").ifBlank { Prefs.getRaw("popup_title") })
+                            .put("message", message)
+                            .put("duration", cmd.optInt("duration", Prefs.getRaw("popup_seconds").toIntOrNull() ?: 15)),
+                    )
+                }
+            }
+            "show_camera" -> {
+                val list = uk.co.tsasystems.tvhub.overlay.CameraCatalog
+                val last = Prefs.getRaw("last_camera")
+                kotlin.concurrent.thread(isDaemon = true) {
+                    list.refresh()
+                    val target = last.ifBlank { list.cameras.firstOrNull()?.entityId ?: "" }
+                    if (target.isNotBlank()) list.show(context, target)
+                }
+            }
             "camera" -> {
                 // `entity` (or a stream given as camera.xxx) picks the best stream for an HA camera.
                 val entity = cmd.optString("entity").ifBlank { cmd.optString("stream").takeIf { it.startsWith("camera.") } ?: "" }
