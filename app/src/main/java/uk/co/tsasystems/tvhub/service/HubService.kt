@@ -1,0 +1,203 @@
+package uk.co.tsasystems.tvhub.service
+
+import android.app.AppOpsManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.media.AudioManager
+import android.os.Build
+import android.os.PowerManager
+import android.os.Process
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.LifecycleService
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.launch
+import uk.co.tsasystems.tvhub.R
+import uk.co.tsasystems.tvhub.core.DeviceState
+import uk.co.tsasystems.tvhub.core.LauncherConfigStore
+import uk.co.tsasystems.tvhub.core.Prefs
+import uk.co.tsasystems.tvhub.ha.HaApi
+import uk.co.tsasystems.tvhub.mqtt.MqttBridge
+import kotlin.math.roundToInt
+
+/**
+ * Foreground service that keeps the MQTT bridge alive and watches the TV's state
+ * (screen, volume, foreground app).
+ */
+class HubService : LifecycleService() {
+
+    companion object {
+        private const val TAG = "HubService"
+        private const val CHANNEL = "hub"
+        private const val NOTIFICATION_ID = 1
+
+        fun start(context: Context) {
+            try {
+                ContextCompat.startForegroundService(context, Intent(context, HubService::class.java))
+            } catch (e: Exception) {
+                // Android 12+ refuses foreground-service starts from the background in some cases.
+                // The launcher, boot receiver or accessibility service will start it again later.
+                Log.w(TAG, "Could not start service now: ${e.message}")
+            }
+        }
+    }
+
+    private var bridge: MqttBridge? = null
+    private var pollJob: Job? = null
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_SCREEN_ON -> DeviceState.screenOn.value = true
+                Intent.ACTION_SCREEN_OFF -> DeviceState.screenOn.value = false
+            }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        startAsForeground()
+
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+        }
+        ContextCompat.registerReceiver(this, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+
+        startBridge()
+
+        // Restart the bridge when connection settings change.
+        lifecycleScope.launch {
+            Prefs.changes
+                .filter { it in setOf(Prefs.MQTT_HOST, Prefs.MQTT_PORT, Prefs.MQTT_USER, Prefs.MQTT_PASS, Prefs.MQTT_TLS, Prefs.NODE_ID, Prefs.DEVICE_NAME, Prefs.HA_URL) }
+                .debounce(1500)
+                .collect { restartBridge() }
+        }
+
+        // Publish state changes.
+        lifecycleScope.launch {
+            combine(
+                DeviceState.foregroundPackage,
+                DeviceState.screenOn,
+                DeviceState.screensaverActive,
+                DeviceState.volumePercent,
+            ) { _, _, _, _ -> Unit }
+                .debounce(300)
+                .collect { bridge?.publishState() }
+        }
+
+        // Launcher config from a URL, refreshed every 15 minutes.
+        lifecycleScope.launch {
+            while (true) {
+                val url = Prefs.launcherConfigUrl
+                if (url.isNotBlank()) {
+                    val full = if (url.startsWith("/")) Prefs.haUrl + url else url
+                    HaApi.fetchText(full)?.let { text ->
+                        if (text != Prefs.launcherConfigJson && LauncherConfigStore.update(text)) bridge?.publishDiscovery()
+                    }
+                }
+                delay(15 * 60_000L)
+            }
+        }
+
+        pollJob = lifecycleScope.launch { pollLoop() }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        super.onStartCommand(intent, flags, startId)
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(screenReceiver) }
+        bridge?.stop()
+        bridge = null
+        super.onDestroy()
+    }
+
+    private fun startAsForeground() {
+        val nm = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL, getString(R.string.service_channel), NotificationManager.IMPORTANCE_MIN)
+            )
+        }
+        val notification: Notification = NotificationCompat.Builder(this, CHANNEL)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(getString(R.string.service_text))
+            .setSmallIcon(R.drawable.ic_launcher)
+            .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .build()
+        val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
+    }
+
+    private fun startBridge() {
+        bridge = MqttBridge(applicationContext, lifecycleScope).also { it.start() }
+    }
+
+    private fun restartBridge() {
+        Log.i(TAG, "Settings changed, restarting MQTT bridge")
+        bridge?.stop()
+        startBridge()
+    }
+
+    /** Polls things that have no reliable broadcast on TVs: volume, screen, foreground app. */
+    private suspend fun pollLoop() {
+        val pm = getSystemService(PowerManager::class.java)
+        val am = getSystemService(AudioManager::class.java)
+        while (true) {
+            DeviceState.screenOn.value = pm.isInteractive
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            DeviceState.volumePercent.value =
+                (am.getStreamVolume(AudioManager.STREAM_MUSIC) * 100.0 / max).roundToInt()
+            // The accessibility service reports the foreground app instantly; usage stats are the fallback.
+            if (!DeviceState.accessibilityActive.value) foregroundFromUsageStats()?.let {
+                DeviceState.foregroundPackage.value = it
+            }
+            delay(3000)
+        }
+    }
+
+    private fun hasUsageAccess(): Boolean {
+        val appOps = getSystemService(AppOpsManager::class.java)
+        val mode = if (Build.VERSION.SDK_INT >= 29) {
+            appOps.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), packageName)
+        } else {
+            @Suppress("DEPRECATION")
+            appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), packageName)
+        }
+        return mode == AppOpsManager.MODE_ALLOWED
+    }
+
+    private fun foregroundFromUsageStats(): String? {
+        if (!hasUsageAccess()) return null
+        val usm = getSystemService(UsageStatsManager::class.java) ?: return null
+        val end = System.currentTimeMillis()
+        val events = usm.queryEvents(end - 60_000, end)
+        val e = UsageEvents.Event()
+        var last: String? = null
+        while (events.hasNextEvent()) {
+            events.getNextEvent(e)
+            @Suppress("DEPRECATION")
+            if (e.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) last = e.packageName
+        }
+        return last
+    }
+}

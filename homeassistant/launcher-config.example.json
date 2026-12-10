@@ -1,0 +1,23 @@
+{
+  "title": "Living Room",
+  "weather_entity": "weather.home",
+  "tiles": [
+    { "entity": "light.living_room_cob_strip_light", "name": "COB light", "icon": "💡" },
+    { "entity": "switch.living_room_light", "name": "Ceiling", "icon": "⏻" },
+    { "entity": "climate.living_room", "name": "Heating", "icon": "🌡" },
+    { "entity": "script.movie_time", "name": "Movie time", "icon": "🎬" }
+  ],
+  "dashboards": [
+    { "name": "Living room", "path": "/lovelace/living-room" },
+    { "name": "Cameras", "path": "/lovelace/cameras" }
+  ],
+  "pinned_apps": [
+    "com.google.android.youtube.tv",
+    "com.netflix.ninja",
+    "com.disney.disneyplus",
+    "com.spotify.tv.android"
+  ],
+  "hidden_apps": [
+    "com.android.vending"
+  ]
+}

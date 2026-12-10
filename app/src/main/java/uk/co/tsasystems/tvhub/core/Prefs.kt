@@ -1,0 +1,155 @@
+package uk.co.tsasystems.tvhub.core
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.net.Uri
+import android.os.Build
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import java.util.Locale
+import java.util.UUID
+
+/**
+ * All user settings. Values can be set from the on-TV settings screen, or over ADB
+ * through [uk.co.tsasystems.tvhub.service.ProvisionReceiver] using the same keys.
+ */
+object Prefs {
+    const val HA_URL = "ha_url"
+    const val HA_TOKEN = "ha_token"
+    const val MQTT_HOST = "mqtt_host"
+    const val MQTT_PORT = "mqtt_port"
+    const val MQTT_USER = "mqtt_user"
+    const val MQTT_PASS = "mqtt_pass"
+    const val MQTT_TLS = "mqtt_tls"
+    const val DEVICE_NAME = "device_name"
+    const val NODE_ID = "node_id"
+    const val CAMERA_URL_TEMPLATE = "camera_url_template"
+    const val LAUNCHER_CONFIG_URL = "launcher_config_url"
+    const val SCREENSAVER_MODE = "screensaver_mode"
+    const val SCREENSAVER_URL = "screensaver_url"
+    const val WEATHER_ENTITY = "weather_entity"
+    const val HOME_OVERRIDE = "home_override"
+    const val LAUNCHER_CONFIG_JSON = "launcher_config_json"
+
+    /** Keys that can be provisioned/edited (string form). */
+    val EDITABLE_KEYS = listOf(
+        HA_URL, HA_TOKEN, MQTT_HOST, MQTT_PORT, MQTT_USER, MQTT_PASS, MQTT_TLS,
+        DEVICE_NAME, NODE_ID, CAMERA_URL_TEMPLATE, LAUNCHER_CONFIG_URL,
+        SCREENSAVER_MODE, SCREENSAVER_URL, WEATHER_ENTITY, HOME_OVERRIDE,
+    )
+
+    private lateinit var sp: SharedPreferences
+    private val _changes = MutableSharedFlow<String>(extraBufferCapacity = 16)
+
+    /** Emits the key of every setting that changes. */
+    val changes: SharedFlow<String> = _changes
+
+    fun init(context: Context) {
+        sp = context.applicationContext.getSharedPreferences("tvhub", Context.MODE_PRIVATE)
+        if (!sp.contains(NODE_ID)) {
+            val id = slug(deviceName).ifBlank { "tv" } + "_" + UUID.randomUUID().toString().take(4)
+            sp.edit().putString(NODE_ID, id).apply()
+        }
+    }
+
+    private fun str(key: String, def: String = "") = sp.getString(key, def) ?: def
+
+    private fun put(key: String, value: String) {
+        sp.edit().putString(key, value).apply()
+        _changes.tryEmit(key)
+    }
+
+    var haUrl: String
+        get() = str(HA_URL).trim().trimEnd('/')
+        set(v) = put(HA_URL, v.trim().trimEnd('/'))
+
+    var haToken: String
+        get() = str(HA_TOKEN).trim()
+        set(v) = put(HA_TOKEN, v.trim())
+
+    var mqttHost: String
+        get() = str(MQTT_HOST).trim().ifBlank { Uri.parse(haUrl).host ?: "" }
+        set(v) = put(MQTT_HOST, v.trim())
+
+    var mqttPort: Int
+        get() = str(MQTT_PORT, "1883").toIntOrNull() ?: 1883
+        set(v) = put(MQTT_PORT, v.toString())
+
+    var mqttUser: String
+        get() = str(MQTT_USER)
+        set(v) = put(MQTT_USER, v)
+
+    var mqttPass: String
+        get() = str(MQTT_PASS)
+        set(v) = put(MQTT_PASS, v)
+
+    var mqttTls: Boolean
+        get() = str(MQTT_TLS, "false").toBooleanStrictOrNull() ?: false
+        set(v) = put(MQTT_TLS, v.toString())
+
+    var deviceName: String
+        get() = str(DEVICE_NAME).ifBlank { "${Build.MODEL} TV Hub" }
+        set(v) = put(DEVICE_NAME, v.trim())
+
+    /** Stable id used in MQTT topics and HA unique_ids, e.g. "living_room_tv_ab12". */
+    var nodeId: String
+        get() = str(NODE_ID).ifBlank { "tv" }
+        set(v) = put(NODE_ID, slug(v).ifBlank { nodeId })
+
+    /**
+     * Camera stream URL. `{stream}` is replaced by the go2rtc stream name and `{ha_host}` by the
+     * host of the Home Assistant URL. Default is go2rtc's RTSP server.
+     */
+    var cameraUrlTemplate: String
+        get() = str(CAMERA_URL_TEMPLATE).ifBlank { "rtsp://{ha_host}:8554/{stream}" }
+        set(v) = put(CAMERA_URL_TEMPLATE, v.trim())
+
+    var launcherConfigUrl: String
+        get() = str(LAUNCHER_CONFIG_URL).trim()
+        set(v) = put(LAUNCHER_CONFIG_URL, v.trim())
+
+    /** "clock", "url" or "dashboard". */
+    var screensaverMode: String
+        get() = str(SCREENSAVER_MODE, "clock").ifBlank { "clock" }
+        set(v) = put(SCREENSAVER_MODE, v.trim().lowercase(Locale.ROOT))
+
+    /** For mode "url": any web page. For mode "dashboard": an HA path such as /lovelace/xmas. */
+    var screensaverUrl: String
+        get() = str(SCREENSAVER_URL).trim()
+        set(v) = put(SCREENSAVER_URL, v.trim())
+
+    var weatherEntity: String
+        get() = str(WEATHER_ENTITY).trim()
+        set(v) = put(WEATHER_ENTITY, v.trim())
+
+    /** Catch the remote's Home button (needs the accessibility service). */
+    var homeOverride: Boolean
+        get() = str(HOME_OVERRIDE, "true").toBooleanStrictOrNull() ?: true
+        set(v) = put(HOME_OVERRIDE, v.toString())
+
+    var launcherConfigJson: String
+        get() = str(LAUNCHER_CONFIG_JSON)
+        set(v) = put(LAUNCHER_CONFIG_JSON, v)
+
+    fun getRaw(key: String): String = str(key)
+
+    /** Sets a value by key, as given by ADB provisioning or the settings screen. */
+    fun setRaw(key: String, value: String) {
+        when (key) {
+            HA_URL -> haUrl = value
+            HA_TOKEN -> haToken = value
+            NODE_ID -> nodeId = value
+            SCREENSAVER_MODE -> screensaverMode = value
+            in EDITABLE_KEYS -> put(key, value.trim())
+        }
+    }
+
+    val haHost: String get() = Uri.parse(haUrl).host ?: ""
+
+    val haConfigured: Boolean get() = haUrl.isNotBlank() && haToken.isNotBlank()
+
+    val mqttConfigured: Boolean get() = mqttHost.isNotBlank()
+
+    fun slug(s: String): String =
+        s.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), "_").trim('_')
+}

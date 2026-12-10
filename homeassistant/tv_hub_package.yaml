@@ -1,0 +1,206 @@
+# HA TV Hub - Home Assistant package
+#
+# Reusable scripts for driving HA TV Hub from automations and dashboards.
+# Install: copy to /config/packages/tv_hub.yaml and make sure configuration.yaml has
+#   homeassistant:
+#     packages: !include_dir_named packages
+# then restart (or reload scripts). You can also paste each script into the script editor's
+# "Edit in YAML" mode instead.
+#
+# "tv" is the TV's node id: the part after tvhub/ in its MQTT topics, shown in the app's settings.
+
+script:
+  tv_hub_notify:
+    alias: TV Hub - Show notification
+    description: Shows a pop-up card over whatever is playing on a TV.
+    mode: parallel
+    icon: mdi:message-badge
+    fields:
+      tv:
+        name: TV node id
+        required: true
+        example: living_room_tv
+        selector:
+          text:
+      title:
+        name: Title
+        selector:
+          text:
+      message:
+        name: Message
+        required: true
+        selector:
+          text:
+            multiline: true
+      duration:
+        name: Seconds on screen (0 = until closed)
+        default: 8
+        selector:
+          number:
+            min: 0
+            max: 600
+            unit_of_measurement: s
+      position:
+        name: Position
+        default: top_right
+        selector:
+          select:
+            options: [top_left, top, top_right, bottom_left, bottom, bottom_right, center]
+      image:
+        name: Image URL (HA paths like /api/frigate/... are signed in automatically)
+        selector:
+          text:
+      actions:
+        name: Buttons
+        description: 'List of {id, title} - each press fires the TV''s "Notification action" event entity.'
+        selector:
+          object:
+      tag:
+        name: Tag (sent back with button presses)
+        selector:
+          text:
+    sequence:
+      - action: mqtt.publish
+        data:
+          topic: "tvhub/{{ tv }}/cmd"
+          payload: >-
+            {{ {
+              'action': 'notify',
+              'title': title | default(''),
+              'message': message,
+              'duration': duration | default(8) | int,
+              'position': position | default('top_right'),
+              'image': image | default(''),
+              'actions': actions | default([]),
+              'tag': tag | default('')
+            } | to_json }}
+
+  tv_hub_camera:
+    alias: TV Hub - Show camera
+    description: Shows a live go2rtc camera stream picture-in-picture on a TV.
+    mode: parallel
+    icon: mdi:cctv
+    fields:
+      tv:
+        name: TV node id
+        required: true
+        example: living_room_tv
+        selector:
+          text:
+      stream:
+        name: go2rtc stream name
+        required: true
+        example: Front_door_low
+        selector:
+          text:
+      title:
+        name: Title
+        example: Front door
+        selector:
+          text:
+      duration:
+        name: Seconds on screen (0 = until closed)
+        default: 60
+        selector:
+          number:
+            min: 0
+            max: 1800
+            unit_of_measurement: s
+      size:
+        name: Size
+        default: medium
+        selector:
+          select:
+            options: [small, medium, large, full]
+      position:
+        name: Position
+        default: top_right
+        selector:
+          select:
+            options: [top_left, top, top_right, bottom_left, bottom, bottom_right, center]
+      audio:
+        name: Play audio
+        default: false
+        selector:
+          boolean:
+    sequence:
+      - action: mqtt.publish
+        data:
+          topic: "tvhub/{{ tv }}/cmd"
+          payload: >-
+            {{ {
+              'action': 'camera',
+              'stream': stream,
+              'title': title | default(''),
+              'duration': duration | default(60) | int,
+              'size': size | default('medium'),
+              'position': position | default('top_right'),
+              'audio': audio | default(false)
+            } | to_json }}
+
+  tv_hub_command:
+    alias: TV Hub - Send command
+    description: Sends any HA TV Hub JSON command (see the README for the list).
+    mode: parallel
+    icon: mdi:remote-tv
+    fields:
+      tv:
+        name: TV node id
+        required: true
+        selector:
+          text:
+      command:
+        name: Command
+        required: true
+        example: '{"action": "open_dashboard", "path": "/lovelace/living-room"}'
+        selector:
+          object:
+    sequence:
+      - action: mqtt.publish
+        data:
+          topic: "tvhub/{{ tv }}/cmd"
+          payload: "{{ command | to_json }}"
+
+  tv_hub_launcher_config:
+    alias: TV Hub - Set home screen layout
+    description: Stores the home screen layout for a TV (retained, so it survives restarts).
+    mode: queued
+    icon: mdi:view-dashboard-edit
+    fields:
+      tv:
+        name: TV node id
+        required: true
+        selector:
+          text:
+      config:
+        name: Layout
+        required: true
+        selector:
+          object:
+    sequence:
+      - action: mqtt.publish
+        data:
+          topic: "tvhub/{{ tv }}/launcher/config"
+          retain: true
+          payload: "{{ config | to_json }}"
+
+# Example automation (create it in the automation editor, adjusting entity ids):
+#
+# alias: Front door person - camera on living room TV
+# mode: single
+# triggers:
+#   - trigger: occupancy.detected
+#     target:
+#       entity_id: binary_sensor.front_door_person_occupancy
+# conditions:
+#   - condition: state
+#     entity_id: binary_sensor.living_room_tv_screen
+#     state: "on"
+# actions:
+#   - action: script.tv_hub_camera
+#     data:
+#       tv: living_room_tv
+#       stream: Front_door_low
+#       title: Front door
+#       duration: 60
+#       size: medium

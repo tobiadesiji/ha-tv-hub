@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">HA TV Hub</string>
+    <string name="accessibility_label">HA TV Hub home button and overlays</string>
+    <string name="accessibility_description">Lets HA TV Hub catch the remote\'s Home button, see which app is in front, and show Home Assistant pop-ups over other apps.</string>
+    <string name="dream_label">HA TV Hub screensaver</string>
+    <string name="service_channel">Home Assistant connection</string>
+    <string name="service_text">Connected to Home Assistant over MQTT</string>
+</resources>

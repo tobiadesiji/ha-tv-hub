@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <path android:fillColor="#FF0F1B2D" android:pathData="M0,0h320v180h-320z" />
+    <path android:fillColor="#FF16324F" android:pathData="M0,120 C80,90 200,150 320,110 L320,180 L0,180 Z" />
+    <!-- TV -->
+    <path
+        android:fillColor="#FF5AC8FA"
+        android:pathData="M110,45h100a8,8 0,0 1,8 8v56a8,8 0,0 1,-8 8h-100a8,8 0,0 1,-8 -8v-56a8,8 0,0 1,8 -8z" />
+    <!-- House -->
+    <path
+        android:fillColor="#FF0F1B2D"
+        android:pathData="M160,58l24,20h-7v24h-12v-15h-10v15h-12v-24h-7z" />
+    <path android:fillColor="#FF5AC8FA" android:pathData="M142,124h36v6h-36z" />
+</vector>

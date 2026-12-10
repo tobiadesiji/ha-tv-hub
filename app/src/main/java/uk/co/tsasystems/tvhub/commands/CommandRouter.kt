@@ -1,0 +1,145 @@
+package uk.co.tsasystems.tvhub.commands
+
+import android.accessibilityservice.AccessibilityService
+import android.content.Context
+import android.content.Intent
+import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.widget.Toast
+import org.json.JSONObject
+import uk.co.tsasystems.tvhub.access.HubAccessibilityService
+import uk.co.tsasystems.tvhub.core.AppCatalog
+import uk.co.tsasystems.tvhub.core.DeviceState
+import uk.co.tsasystems.tvhub.core.LauncherConfigStore
+import uk.co.tsasystems.tvhub.core.Prefs
+import uk.co.tsasystems.tvhub.launcher.LauncherActivity
+import uk.co.tsasystems.tvhub.mqtt.MqttBridge
+import uk.co.tsasystems.tvhub.overlay.OverlayManager
+import uk.co.tsasystems.tvhub.screensaver.ScreensaverActivity
+import uk.co.tsasystems.tvhub.web.WebActivity
+import kotlin.math.roundToInt
+
+/**
+ * Turns MQTT messages into actions on the TV.
+ *
+ * JSON commands (topic `tvhub/<node>/cmd`) have an `action` and its fields, e.g.
+ * `{"action": "notify", "title": "Bins", "message": "Blue bin out tonight"}`.
+ */
+object CommandRouter {
+    private const val TAG = "CommandRouter"
+    private val main = Handler(Looper.getMainLooper())
+
+    /** Simple entity commands from `tvhub/<node>/set/<name>`. */
+    fun handleSet(context: Context, name: String, payload: String) {
+        val p = payload.trim()
+        when (name) {
+            "screensaver" -> run(context, JSONObject().put("action", "screensaver").put("state", p))
+            "volume" -> run(context, JSONObject().put("action", "volume").put("level", p.toDoubleOrNull() ?: return))
+            "launch_app" -> run(context, JSONObject().put("action", "launch_app").put("app", p))
+            "dashboard" -> {
+                val d = LauncherConfigStore.config.value.dashboards.firstOrNull { it.name == p }
+                run(context, JSONObject().put("action", "open_dashboard").put("path", d?.path ?: "/"))
+            }
+            "open_url" -> if (p.isNotBlank()) run(context, JSONObject().put("action", "open_url").put("url", p))
+            "notify" -> run(context, JSONObject().put("action", "notify").put("message", p))
+            "button" -> run(context, JSONObject().put("action", p))
+            else -> Log.w(TAG, "Unknown set topic: $name")
+        }
+    }
+
+    /** JSON commands from `tvhub/<node>/cmd`. */
+    fun handleJson(context: Context, payload: String) {
+        try {
+            run(context, JSONObject(payload))
+        } catch (e: Exception) {
+            Log.w(TAG, "Bad command: $payload", e)
+        }
+    }
+
+    fun run(context: Context, cmd: JSONObject) {
+        val app = context.applicationContext
+        main.post {
+            try {
+                dispatch(app, cmd)
+            } catch (e: Exception) {
+                Log.w(TAG, "Command failed: $cmd", e)
+            }
+        }
+    }
+
+    private fun dispatch(context: Context, cmd: JSONObject) {
+        when (val action = cmd.optString("action")) {
+            "launch_app" -> {
+                val query = cmd.optString("package").ifBlank { cmd.optString("app") }
+                when {
+                    query.equals("Home", ignoreCase = true) || query.isBlank() -> LauncherActivity.bringToFront(context)
+                    else -> {
+                        val pkg = AppCatalog.find(context, query)?.packageName ?: query
+                        if (!AppCatalog.launch(context, pkg)) Log.w(TAG, "Could not launch $query")
+                    }
+                }
+            }
+
+            "open_url" -> WebActivity.open(context, cmd.optString("url"))
+
+            "open_dashboard" -> {
+                val path = cmd.optString("path", "/").let { if (it.startsWith("/")) it else "/$it" }
+                WebActivity.open(context, Prefs.haUrl + path)
+            }
+
+            "screensaver" -> {
+                val on = when (val s = cmd.opt("state")) {
+                    is Boolean -> s
+                    else -> (s?.toString()?.lowercase() ?: "") in setOf("on", "true", "1")
+                }
+                if (on) ScreensaverActivity.start(context) else ScreensaverActivity.stop()
+            }
+
+            "notify" -> OverlayManager.showNotification(context, cmd)
+            "camera" -> OverlayManager.showCamera(context, cmd)
+            "close_camera" -> OverlayManager.closeCamera()
+            "close_notification" -> OverlayManager.closeNotification()
+            "close_overlays" -> OverlayManager.closeAll()
+
+            "home" -> LauncherActivity.bringToFront(context)
+            "back" -> HubAccessibilityService.instance?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                ?: Log.w(TAG, "Back needs the accessibility service")
+            "reload" -> WebActivity.reloadCurrent()
+
+            "volume" -> setVolume(context, cmd.optDouble("level", -1.0))
+
+            "toast" -> Toast.makeText(context, cmd.optString("message"), Toast.LENGTH_LONG).show()
+
+            "launcher_config" -> {
+                val cfg = cmd.optJSONObject("config") ?: return
+                if (LauncherConfigStore.update(cfg.toString())) MqttBridge.current?.publishDiscovery()
+            }
+
+            "refresh_apps" -> MqttBridge.current?.publishDiscovery()
+
+            else -> Log.w(TAG, "Unknown action: $action")
+        }
+    }
+
+    private fun setVolume(context: Context, level: Double) {
+        if (level < 0) return
+        val am = context.getSystemService(AudioManager::class.java) ?: return
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val target = (level.coerceIn(0.0, 100.0) / 100.0 * max).roundToInt()
+        am.setStreamVolume(AudioManager.STREAM_MUSIC, target, AudioManager.FLAG_SHOW_UI)
+        DeviceState.volumePercent.value = level.roundToInt()
+        MqttBridge.current?.publishState()
+    }
+
+    /** Helper so other components can start activities from a non-activity context. */
+    fun startActivity(context: Context, intent: Intent) {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            context.startActivity(intent)
+        } catch (e: Exception) {
+            Log.w(TAG, "startActivity failed: $intent", e)
+        }
+    }
+}

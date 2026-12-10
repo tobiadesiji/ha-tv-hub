@@ -1,0 +1,167 @@
+# HA TV Hub
+
+An Android TV / Google TV app that makes the TV a first-class Home Assistant device. It works as a
+**home screen (launcher)** built from Home Assistant, shows **pop-ups and live camera
+picture-in-picture over whatever is playing**, runs a **screensaver**, and exposes the TV to Home
+Assistant as an **MQTT device** for automations and dashboards.
+
+Think of it as Kiosk Satellite for the TV in the corner: built for a remote, not a touchscreen.
+
+## What you get in Home Assistant
+
+Each TV appears under **Settings → Devices & services → MQTT** as its own device:
+
+| Entity | What it does |
+|---|---|
+| `sensor.<tv>_foreground_app` | App in front (label; package as an attribute) |
+| `binary_sensor.<tv>_screen` | Screen on / off |
+| `switch.<tv>_screensaver` | Start / stop the screensaver |
+| `number.<tv>_volume` | Media volume 0–100 % |
+| `select.<tv>_launch_app` | Open any installed app |
+| `select.<tv>_dashboard` | Open one of the dashboards from the launcher config |
+| `text.<tv>_open_url` | Open any web page full screen |
+| `notify.<tv>_notify` | Simple pop-up message |
+| `event.<tv>_notification_action` | Fires when a pop-up button is pressed or dismissed |
+| `button.<tv>_home / _back / _reload / _close_overlays` | Remote-style actions |
+
+`<tv>` is the node id you give the TV (for example `living_room_tv`).
+
+## Install
+
+1. **Get the APK** from the latest [Actions run](../../actions) (artifact `ha-tv-hub-apk`) or a
+   [release](../../releases).
+2. **Turn on ADB on the TV**: Settings → System → About → click *Android TV OS build* 7 times, then
+   Settings → System → Developer options → *USB debugging* (and *Wireless debugging* on newer Google TV).
+3. **Run the setup script** from a computer on the same network (needs `adb`):
+
+   ```bash
+   export TVHUB_HA_URL=http://192.168.1.128:8123
+   export TVHUB_HA_TOKEN=eyJ...            # HA profile → Security → Long-lived access tokens
+   export TVHUB_MQTT_USER=tvhub TVHUB_MQTT_PASS=...
+   export TVHUB_DEVICE_NAME="Living Room TV" TVHUB_NODE_ID=living_room_tv
+   export TVHUB_WEATHER_ENTITY=weather.home
+   scripts/setup-tv.sh 192.168.1.50 ha-tv-hub-0.1.0.apk
+   ```
+
+   The script installs the app, grants the permissions Google TV has no screen for (overlays, usage
+   access), turns on the accessibility service, sets the screensaver, makes the app the home app and
+   sends your settings.
+
+4. Accept the debugging prompt on the TV if it appears, and check that the TV shows up in Home Assistant.
+
+### Replacing the Google TV home screen
+
+Google TV keeps the remote's **Home** button wired to its own launcher even when another app is set as
+the default. HA TV Hub handles this in two ways:
+
+- **Accessibility method (default, reversible):** the app's accessibility service catches Home and
+  opens HA TV Hub instead. Nothing on the TV is disabled. Turn it off with `home_override=false`.
+- **Disable the stock launcher (strongest):** `scripts/setup-tv.sh <ip> --disable-stock-launcher`.
+  Undo with `--restore-stock-launcher`. Google TV updates have been known to re-enable or block
+  launcher overrides, so re-run the script after a big update if Home stops working.
+
+## Controlling the TV from Home Assistant
+
+Copy [`homeassistant/tv_hub_package.yaml`](homeassistant/tv_hub_package.yaml) into your packages
+folder (or paste the scripts into the script editor). It adds:
+
+- `script.tv_hub_notify`: pop-up with title, message, image and buttons
+- `script.tv_hub_camera`: live camera picture-in-picture from go2rtc
+- `script.tv_hub_command`: send any command below
+- `script.tv_hub_launcher_config`: set a TV's home screen layout
+
+Example: show the front door camera on the living room TV when someone is at the door:
+
+```yaml
+actions:
+  - action: script.tv_hub_camera
+    data:
+      tv: living_room_tv
+      stream: Front_door_low
+      title: Front door
+      duration: 60
+```
+
+### JSON commands
+
+Publish to `tvhub/<tv>/cmd`:
+
+| Action | Fields |
+|---|---|
+| `notify` | `title`, `message`, `duration` (s, 0 = until closed), `position` (`top_left` … `bottom_right`, `center`), `image` (URL or HA path), `actions` (`[{id, title, command?}]`), `tag`, `width` |
+| `camera` | `stream` (go2rtc name) or `url` (rtsp/HLS), `title`, `duration`, `size` (`small`/`medium`/`large`/`full`), `position`, `audio` |
+| `close_camera`, `close_notification`, `close_overlays` | – |
+| `launch_app` | `package` or `app` (label) |
+| `open_url` | `url` |
+| `open_dashboard` | `path` (e.g. `/lovelace/living-room`) |
+| `screensaver` | `state`: `on` / `off` |
+| `volume` | `level` 0–100 |
+| `home`, `back`, `reload` | – |
+| `toast` | `message` |
+| `launcher_config` | `config` (layout object, see below) |
+| `refresh_apps` | Re-sends the app list to HA |
+
+A pop-up button can carry its own `command`, run on the TV when pressed, e.g. a "Show camera" button
+that opens the camera without a round trip through HA.
+
+### Camera streams
+
+The camera overlay plays go2rtc's RTSP output by default: `rtsp://{ha_host}:8554/{stream}`. If go2rtc
+runs inside the Frigate app, make sure port 8554 is exposed in the app's network settings. Change the
+template in settings to use another host or an HLS URL.
+
+## Home screen layout
+
+The launcher is configured from Home Assistant, so every TV can be managed in one place. Send JSON
+with `script.tv_hub_launcher_config`, publish it retained to `tvhub/<tv>/launcher/config`, or point
+the app at a file (e.g. `/config/www/tvhub/living_room.json` served as `/local/tvhub/living_room.json`).
+
+See [`homeassistant/launcher-config.example.json`](homeassistant/launcher-config.example.json):
+
+- `tiles`: HA entities as cards; select toggles lights/switches, runs scripts and scenes, presses buttons
+- `dashboards`: HA dashboards opened full screen, signed in automatically with the token
+- `pinned_apps` / `hidden_apps`: package names
+- `weather_entity`: shown in the header and on the clock screensaver
+
+## Screensaver
+
+Three modes (`screensaver_mode`):
+
+- `clock`: large clock, date and weather that drift slowly to avoid burn-in
+- `url`: any web page (e.g. a fireplace or photo-frame web app)
+- `dashboard`: an HA dashboard path
+
+It runs as the TV's system screensaver (after the TV's idle timeout) and can also be started from HA
+with the screensaver switch.
+
+## Building
+
+```bash
+./gradlew assembleRelease   # JDK 17, Android SDK 35
+```
+
+CI builds an APK on every push. To sign releases with your own key (needed so updates install over
+each other), add these repository secrets: `TVHUB_KEYSTORE_BASE64` (`base64 -w0 release.jks`),
+`TVHUB_KEYSTORE_PASSWORD`, `TVHUB_KEY_ALIAS`, `TVHUB_KEY_PASSWORD`. Tag `v0.1.0` to publish a
+release.
+
+## Notes and limits
+
+- **Remote key presses:** Android doesn't let a normal app press arbitrary remote buttons. Use Home
+  Assistant's *Android TV Remote* integration for D-pad/media keys; this app adds what that
+  integration can't do (pop-ups, launcher, screensaver, opening URLs and dashboards).
+- **Security:** the HA token is stored in the app's private storage on the TV. Use a dedicated HA user
+  and token for the TVs, and a dedicated MQTT user.
+- **Package name:** `uk.co.tsasystems.tvhub`.
+
+## Roadmap
+
+- App allow/block lists with schedules (replacing HA-side "YouTube lock" automations)
+- Bedtime mode: sleep timer with an on-screen countdown
+- TTS announcements on the TV with ducking
+- Remote-admin web page on the TV for setup without ADB
+- Privileged actions (any key press, force-stop) through Shizuku or local ADB
+
+## Licence
+
+MIT
