@@ -130,9 +130,31 @@
         <button class="btn ghost" id="add-glance">Add chip</button>
 
         <h2>Home Assistant tiles</h2>
-        <p class="sub">OK on the remote toggles a tile; holding OK opens its controls.</p>
-        <div id="l-tiles" class="rows"></div>
-        <button class="btn ghost" id="add-tile">Add tile</button>
+        <p class="sub">As they look on the TV. Select a tile to change it. On the TV, OK toggles a tile and holding OK opens its controls.</p>
+        <div id="l-tiles" class="tile-grid"></div>
+        <div id="tile-editor" class="tile-editor" hidden>
+          <div class="te-head">
+            <b id="te-title">Tile</b>
+            <div class="te-tools">
+              <button class="btn" id="te-left" aria-label="Move earlier">Move left</button>
+              <button class="btn" id="te-right" aria-label="Move later">Move right</button>
+              <button class="btn danger" id="te-remove">Remove tile</button>
+              <button class="btn primary" id="te-done">Done</button>
+            </div>
+          </div>
+          <div class="field-row">
+            <label>Entity<input id="te-entity" list="entities" placeholder="Search by name or entity ID" autocomplete="off"></label>
+            <label>Name on the TV<input id="te-name" autocomplete="off"></label>
+          </div>
+          <p class="sub" id="te-found"></p>
+          <div class="te-icon">
+            <span class="te-preview" id="te-preview"></span>
+            <label>Icon<input id="te-icon" placeholder="Home Assistant's icon" autocomplete="off"></label>
+            <button class="btn" id="te-auto">Use Home Assistant's icon</button>
+          </div>
+          <p class="sub">Type to search all Material Design Icons (the set Home Assistant uses), or pick one below. An emoji works too.</p>
+          <div class="icon-picks" id="te-picks"></div>
+        </div>
 
         <h2>Dashboards</h2>
         <div id="l-dash" class="rows"></div>

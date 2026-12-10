@@ -101,9 +101,12 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
                     name.endsWith(".js") -> "application/javascript; charset=utf-8"
                     name.endsWith(".css") -> "text/css; charset=utf-8"
                     name.endsWith(".svg") -> "image/svg+xml"
+                    name.endsWith(".woff2") -> "font/woff2"
+                    name.endsWith(".txt") -> "text/plain; charset=utf-8"
                     else -> "application/octet-stream"
                 }
-                asset(name, type)
+                // The icon name map is shared with the TV's launcher.
+                if (name == "mdi-map.txt") asset(name, type, root = "mdi/") else asset(name, type)
             }
             uri == "/auth/login" -> login(s)
             uri == "/auth/callback" -> callback(s)
@@ -480,10 +483,14 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
         for (i in 0 until states.length()) {
             val st = states.getJSONObject(i)
             val id = st.optString("entity_id")
+            val attrs = st.optJSONObject("attributes") ?: JSONObject()
             out += JSONObject()
                 .put("entity_id", id)
-                .put("name", st.optJSONObject("attributes")?.optString("friendly_name")?.ifBlank { id } ?: id)
+                .put("name", attrs.optString("friendly_name").ifBlank { id })
                 .put("state", st.optString("state"))
+                .put("unit", attrs.optString("unit_of_measurement"))
+                // The icon the TV would show for it, by Home Assistant's rules.
+                .put("icon", uk.co.tsasystems.tvhub.launcher.HaIcons.resolve(null, id, uk.co.tsasystems.tvhub.ha.EntityState(id, st.optString("state"), attrs)))
         }
         return JSONArray(out.sortedBy { it.optString("entity_id") })
     }
@@ -544,9 +551,9 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
         NanoHTTPD.newFixedLengthResponse(status, "application/json; charset=utf-8", o.toString())
             .apply { addHeader("Cache-Control", "no-store") }
 
-    private fun asset(name: String, type: String, noStore: Boolean = false): Response {
+    private fun asset(name: String, type: String, noStore: Boolean = false, root: String = "admin/"): Response {
         val bytes = try {
-            context.assets.open("admin/$name").use { it.readBytes() }
+            context.assets.open("$root$name").use { it.readBytes() }
         } catch (e: Exception) {
             return NanoHTTPD.newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "Not found")
         }

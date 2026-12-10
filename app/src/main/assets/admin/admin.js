@@ -153,13 +153,36 @@ async function getApps(force = false) {
 const iconUrl = (pkg) => `/api/apps/icon?pkg=${encodeURIComponent(pkg)}`;
 
 let entitiesLoaded = false;
+let entityIndex = {};
 async function loadEntities() {
   if (entitiesLoaded) return;
   entitiesLoaded = true;
   try {
     const list = await api('ha/entities');
+    entityIndex = Object.fromEntries(list.map((e) => [e.entity_id, e]));
     $('#entities').innerHTML = list.map((e) => `<option value="${esc(e.entity_id)}">${esc(e.name)}</option>`).join('');
+    if (layout) renderTiles();
   } catch { entitiesLoaded = false; }
+}
+
+// Material Design Icons, the set Home Assistant uses (same font as the TV).
+let mdiMap = null;
+let mdiNames = [];
+async function loadMdi() {
+  if (mdiMap) return mdiMap;
+  const text = await (await fetch('/static/mdi-map.txt')).text();
+  mdiMap = new Map();
+  for (const line of text.split('\n')) {
+    const i = line.indexOf(' ');
+    if (i > 0) mdiMap.set(line.slice(0, i), String.fromCodePoint(parseInt(line.slice(i + 1), 16)));
+  }
+  mdiNames = [...mdiMap.keys()];
+  return mdiMap;
+}
+function iconHtml(icon) {
+  if (!icon) return '';
+  if (icon.startsWith('mdi:')) return `<span class="mdi" aria-hidden="true">${esc(mdiMap?.get(icon.slice(4)) || '•')}</span>`;
+  return `<span class="emoji" aria-hidden="true">${esc(icon)}</span>`;
 }
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -256,7 +279,8 @@ async function initHome() {
   renderApps(apps);
 
   $('#add-glance').addEventListener('click', () => { layout.glance.push({ entity: '', name: '', icon: '' }); renderEntityRows('#l-glance', layout.glance, 'sensor.outside_temperature', 'Label (optional)', 'No chips yet.', true); });
-  $('#add-tile').addEventListener('click', () => { layout.tiles.push({ entity: '', name: '', icon: '' }); renderTiles(true); });
+  loadMdi().then(() => renderTiles());
+  initTileEditor();
   $('#add-dash').addEventListener('click', () => { layout.dashboards.push({ name: '', path: '/lovelace/' }); renderDashboards(true); });
   $('#save-home').addEventListener('click', saveHome);
 }
@@ -359,8 +383,142 @@ function renderEntityRows(sel, list, entityHint, nameHint, emptyText, focusLast 
   if (focusLast) $$('input[list]', box).pop()?.focus();
 }
 
-function renderTiles(focusLast = false) {
-  renderEntityRows('#l-tiles', layout.tiles, 'light.living_room', 'Name on the TV (optional)', 'No tiles yet. Add lights, heating, scenes or scripts.', focusLast);
+// ------------------------------------------------------------------ Tiles: visual editor
+
+const ON_STATES = new Set(['on', 'open', 'playing', 'home', 'unlocked', 'heat', 'cool', 'heat_cool', 'auto']);
+const ICON_PICKS = ['lightbulb', 'ceiling-light', 'lamp', 'floor-lamp', 'desk-lamp', 'led-strip-variant', 'string-lights', 'wall-sconce',
+  'chandelier', 'television', 'sofa', 'bed', 'fan', 'ceiling-fan', 'air-conditioner', 'radiator', 'thermostat', 'fire', 'snowflake',
+  'heat-wave', 'water-boiler', 'blinds', 'curtains', 'roller-shade', 'garage', 'door', 'gate', 'lock', 'speaker', 'power-socket-uk',
+  'power-plug', 'robot-vacuum', 'washing-machine', 'kettle', 'coffee-maker', 'home', 'palette', 'script-text', 'movie-open',
+  'gamepad-variant', 'cctv', 'doorbell', 'weather-night', 'white-balance-sunny', 'leaf', 'christmas-tree'];
+let editing = -1;
+
+function stateText(e) {
+  if (!e || !e.entity_id) return '';
+  const s = e.state === 'unavailable' ? 'Unavailable' : e.state.replace(/_/g, ' ');
+  return e.unit ? `${s} ${e.unit}` : s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+function tileIcon(t) {
+  const e = entityIndex[t.entity];
+  return t.icon || e?.icon || 'mdi:help-circle-outline';
+}
+
+function renderTiles() {
+  const grid = $('#l-tiles');
+  grid.innerHTML = '';
+  layout.tiles.forEach((t, i) => {
+    const e = entityIndex[t.entity];
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tile-card';
+    b.classList.toggle('on', ON_STATES.has(e?.state));
+    b.classList.toggle('editing', i === editing);
+    b.classList.toggle('missing', !!t.entity && entitiesLoaded && !e);
+    b.setAttribute('aria-pressed', String(i === editing));
+    b.innerHTML = `<span class="tc-icon">${iconHtml(tileIcon(t))}</span>
+      <span class="tc-name">${esc(t.name || e?.name || t.entity || 'New tile')}</span>
+      <span class="tc-state">${esc(t.entity && !e && entitiesLoaded ? 'Not found in Home Assistant' : stateText(e))}</span>`;
+    b.addEventListener('click', () => { editing = i === editing ? -1 : i; renderTiles(); renderTileEditor(true); });
+    grid.append(b);
+  });
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'tile-card add';
+  add.innerHTML = `<span class="tc-icon">${iconHtml('mdi:plus')}</span><span class="tc-name">Add tile</span>`;
+  add.addEventListener('click', () => {
+    layout.tiles.push({ entity: '', name: '', icon: '' });
+    editing = layout.tiles.length - 1;
+    renderTiles();
+    renderTileEditor(true);
+  });
+  grid.append(add);
+}
+
+function renderIconPicks(query) {
+  const box = $('#te-picks');
+  const q = query.replace(/^mdi:/, '').trim().toLowerCase();
+  const names = q ? mdiNames.filter((n) => n.includes(q)).slice(0, 72) : ICON_PICKS;
+  box.innerHTML = '';
+  for (const n of names) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'icon-pick';
+    b.title = `mdi:${n}`;
+    b.setAttribute('aria-label', n.replace(/-/g, ' '));
+    b.innerHTML = iconHtml(`mdi:${n}`);
+    b.addEventListener('click', () => {
+      const t = layout.tiles[editing];
+      t.icon = `mdi:${n}`;
+      $('#te-icon').value = t.icon;
+      updateTileEditor();
+    });
+    box.append(b);
+  }
+  if (q && !names.length) box.innerHTML = '<p class="sub">No icon by that name.</p>';
+}
+
+function updateTileEditor() {
+  const t = layout.tiles[editing];
+  if (!t) return;
+  const e = entityIndex[t.entity];
+  $('#te-name').placeholder = e?.name || 'Name from Home Assistant';
+  $('#te-icon').placeholder = e?.icon ? `Home Assistant's: ${e.icon}` : "Home Assistant's icon";
+  $('#te-preview').innerHTML = iconHtml(tileIcon(t));
+  $('#te-found').textContent = !t.entity ? 'Start typing a name, like "kitchen light", and pick from the list.'
+    : e ? `${e.name}: ${stateText(e)}` : (entitiesLoaded ? 'No entity with this ID in Home Assistant.' : '');
+  renderTiles();
+}
+
+function renderTileEditor(focus = false) {
+  const ed = $('#tile-editor');
+  const t = layout.tiles[editing];
+  ed.hidden = !t;
+  if (!t) return;
+  $('#te-title').textContent = `Tile ${editing + 1} of ${layout.tiles.length}`;
+  $('#te-entity').value = t.entity;
+  $('#te-name').value = t.name || '';
+  $('#te-icon').value = t.icon || '';
+  $('#te-left').disabled = editing === 0;
+  $('#te-right').disabled = editing === layout.tiles.length - 1;
+  renderIconPicks(t.icon?.startsWith('mdi:') ? '' : '');
+  updateTileEditor();
+  if (focus) (t.entity ? $('#te-name') : $('#te-entity')).focus();
+}
+
+function initTileEditor() {
+  const cur = () => layout.tiles[editing];
+  $('#te-entity').addEventListener('input', (ev) => { cur().entity = ev.target.value.trim(); updateTileEditor(); });
+  $('#te-name').addEventListener('input', (ev) => { cur().name = ev.target.value; updateTileEditor(); });
+  $('#te-icon').addEventListener('input', (ev) => {
+    // Typing searches. An exact icon name ("sofa" or "mdi:sofa") or an emoji is used straight away.
+    const v = ev.target.value.trim();
+    const name = v.replace(/^mdi:/, '');
+    if (!v) cur().icon = '';
+    else if (mdiMap?.has(name)) cur().icon = `mdi:${name}`;
+    else if (!/[a-z0-9]/i.test(v)) cur().icon = v;
+    renderIconPicks(v);
+    updateTileEditor();
+  });
+  $('#te-auto').addEventListener('click', () => { cur().icon = ''; $('#te-icon').value = ''; renderIconPicks(''); updateTileEditor(); });
+  const move = (d) => {
+    const j = editing + d;
+    if (j < 0 || j >= layout.tiles.length) return;
+    [layout.tiles[editing], layout.tiles[j]] = [layout.tiles[j], layout.tiles[editing]];
+    editing = j;
+    renderTiles();
+    renderTileEditor();
+  };
+  $('#te-left').addEventListener('click', () => move(-1));
+  $('#te-right').addEventListener('click', () => move(1));
+  $('#te-remove').addEventListener('click', () => {
+    layout.tiles.splice(editing, 1);
+    editing = -1;
+    renderTiles();
+    renderTileEditor();
+    toast('Tile removed. Save the home screen to keep the change.');
+  });
+  $('#te-done').addEventListener('click', () => { editing = -1; renderTiles(); renderTileEditor(); });
 }
 
 function renderDashboards(focusLast = false) {

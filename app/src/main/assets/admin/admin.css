@@ -239,3 +239,38 @@ output { color: var(--text); font-weight: 700; }
 .chip { display: inline-flex; gap: 6px; align-items: center; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 14px; cursor: pointer; }
 .chip:has(input:checked) { border-color: var(--amber); }
 .now-media { color: var(--muted); margin-left: 6px; }
+
+/* Tiles: visual editor */
+@font-face { font-family: "MDI"; src: url("/static/mdi.woff2") format("woff2"); font-display: block; }
+.mdi { font-family: "MDI"; font-style: normal; line-height: 1; }
+.tile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin: 8px 0 14px; }
+.tile-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 118px; padding: 14px; text-align: left;
+  border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--surface); color: var(--text); cursor: pointer; font: inherit; }
+.tile-card:hover { background: var(--raised); }
+.tile-card:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.tile-card.on { background: color-mix(in srgb, var(--amber) 16%, var(--surface)); }
+.tile-card.on .tc-icon { color: var(--amber); }
+.tile-card.editing { border-color: var(--amber); box-shadow: 0 0 0 2px color-mix(in srgb, var(--amber) 35%, transparent); }
+.tile-card.missing .tc-state { color: var(--bad); }
+.tile-card.add { border-style: dashed; color: var(--muted); align-items: center; justify-content: center; }
+.tc-icon { font-size: 30px; color: var(--muted); margin-bottom: auto; }
+.tc-icon .emoji { font-size: 26px; }
+.tc-name { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.tc-state { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.tile-editor { border: 1px solid var(--amber); border-radius: var(--radius-l); padding: 16px; margin-bottom: 16px; background: var(--surface); }
+.tile-editor[hidden] { display: none; }
+.te-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
+.te-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn.danger { color: var(--bad); }
+.te-icon { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+.te-icon label { display: grid; gap: 4px; font-size: 14px; color: var(--muted); }
+.te-preview { width: 56px; height: 56px; display: grid; place-items: center; font-size: 32px; border-radius: var(--radius-s); background: var(--raised); overflow: hidden; }
+.te-preview .emoji { font-size: 28px; }
+.icon-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 6px; max-height: 260px; overflow: auto; }
+.icon-pick { height: 46px; display: grid; place-items: center; font-size: 24px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--raised); color: var(--text); cursor: pointer; }
+.icon-pick:hover, .icon-pick:focus-visible { border-color: var(--amber); outline: none; }
+@media (max-width: 640px) {
+  .tile-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .te-icon { grid-template-columns: 56px minmax(0, 1fr); }
+  .te-icon .btn { grid-column: 1 / -1; }
+}
