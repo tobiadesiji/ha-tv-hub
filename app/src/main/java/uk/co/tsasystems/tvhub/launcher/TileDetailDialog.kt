@@ -82,7 +82,7 @@ fun TileDetailDialog(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(icon, fontSize = 34.sp)
+                    HaIcon(icon, 38.sp)
                     Spacer(Modifier.width(14.dp))
                     Column {
                         Text(name, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = Color.White)

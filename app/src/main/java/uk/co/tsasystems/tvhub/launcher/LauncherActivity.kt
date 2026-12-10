@@ -129,6 +129,8 @@ class LauncherActivity : ComponentActivity() {
         super.onStart()
         reloadApps()
         HubService.enableMicrophone(this)
+        // Home Assistant's default entity icons (cached; refreshed daily).
+        kotlin.concurrent.thread(isDaemon = true) { HaIcons.refresh() }
     }
 
     override fun onDestroy() {

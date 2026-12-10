@@ -344,8 +344,9 @@ function renderEntityRows(sel, list, entityHint, nameHint, emptyText, focusLast 
   list.forEach((t, i) => {
     const row = document.createElement('div');
     row.className = 'row tile';
-    const icon = input(t.icon, '💡', (v) => (t.icon = v), { className: 'icon' });
+    const icon = input(t.icon, 'Auto', (v) => (t.icon = v), { className: 'icon' });
     icon.setAttribute('aria-label', 'Icon');
+    icon.title = "Leave empty to use Home Assistant's icon, or type one such as mdi:sofa, or an emoji";
     const ent = input(t.entity, entityHint, (v) => (t.entity = v));
     ent.setAttribute('list', 'entities');
     ent.setAttribute('aria-label', 'Entity');

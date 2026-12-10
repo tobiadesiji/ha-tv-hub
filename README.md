@@ -248,6 +248,13 @@ See [`homeassistant/launcher-config.example.json`](homeassistant/launcher-config
 - `pinned_apps` / `hidden_apps`: package names
 - `weather_entity`: shown in the header and on the clock screensaver
 
+### Icons
+
+Tiles and glance chips use the same icons as Home Assistant (Material Design Icons): an icon you set on
+the tile (`mdi:sofa`, or an emoji), else the entity's icon from Home Assistant, else Home Assistant's
+default for its domain, device class and state, such as a garage door open or closed, the battery
+level or the weather. Lights that are on show their colour.
+
 ## Screensaver
 
 Set it up on the admin page's **Screensaver** tab:

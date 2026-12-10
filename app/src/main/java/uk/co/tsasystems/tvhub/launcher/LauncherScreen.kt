@@ -177,7 +177,7 @@ fun LauncherScreen(
                             val state = states[tile.entity]
                             TileCard(
                                 name = tile.name ?: state?.friendlyName ?: tile.entity,
-                                icon = tile.icon ?: iconFor(tile.entity),
+                                icon = HaIcons.resolve(tile.icon, tile.entity, state),
                                 state = state,
                                 look = look,
                                 modifier = Modifier.initialFocus("tiles", i),
@@ -236,7 +236,7 @@ fun LauncherScreen(
             val state = states[tile.entity]
             TileDetailDialog(
                 name = tile.name ?: state?.friendlyName ?: tile.entity,
-                icon = tile.icon ?: iconFor(tile.entity),
+                icon = HaIcons.resolve(tile.icon, tile.entity, state),
                 entityId = tile.entity,
                 state = state,
                 onCall = onService,
@@ -379,7 +379,7 @@ private fun GlanceRow(items: List<HaTile>, states: Map<String, EntityState>, the
                     .padding(horizontal = 16.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(t.icon ?: iconFor(t.entity), fontSize = 16.sp)
+                HaIcon(HaIcons.resolve(t.icon, t.entity, st), 18.sp, theme.accent)
                 Spacer(Modifier.width(8.dp))
                 Text(t.name ?: st?.friendlyName ?: t.entity, fontSize = 15.sp, color = theme.muted, maxLines = 1)
                 Spacer(Modifier.width(8.dp))
@@ -497,7 +497,15 @@ private fun TileCard(
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
     ) {
         Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Text(icon, fontSize = 26.sp)
+            // Lights show their colour when on; anything off is dimmed, like Home Assistant's tiles.
+            val rgb = state?.attributes?.optJSONArray("rgb_color")
+            val iconColor = when {
+                on && rgb != null && rgb.length() == 3 && theme.id != "minimal" ->
+                    Color(rgb.optInt(0), rgb.optInt(1), rgb.optInt(2))
+                on -> Color.Unspecified
+                else -> theme.muted
+            }
+            HaIcon(icon, 30.sp, iconColor)
             Column {
                 Text(name, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(describe(state), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
@@ -539,20 +547,3 @@ internal fun describe(state: EntityState?): String {
     }
 }
 
-internal fun iconFor(entity: String): String = when (entity.substringBefore('.')) {
-    "light" -> "💡"
-    "switch" -> "⏻"
-    "fan" -> "🌀"
-    "climate" -> "🌡"
-    "media_player" -> "🎵"
-    "cover" -> "🪟"
-    "lock" -> "🔒"
-    "scene" -> "🎨"
-    "script" -> "▶"
-    "camera" -> "📷"
-    "weather" -> "⛅"
-    "calendar" -> "📅"
-    "person" -> "👤"
-    "sensor", "binary_sensor" -> "📈"
-    else -> "🏠"
-}
