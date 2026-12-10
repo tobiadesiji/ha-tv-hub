@@ -61,7 +61,7 @@ class PairActivity : ComponentActivity() {
             )
         }
 
-        val text = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun line(t: String, sp: Float, alpha: Int = 255, bold: Boolean = false, top: Int = 0) = TextView(this).apply {
             text = t
             setTextColor(Color.argb(alpha, 255, 255, 255))
@@ -69,25 +69,25 @@ class PairActivity : ComponentActivity() {
             if (bold) typeface = Typeface.DEFAULT_BOLD
             setPadding(0, dp(top), 0, 0)
         }
-        text.addView(line("HA TV Hub", 16f, 180, bold = true).apply { setTextColor(Color.rgb(90, 200, 250)) })
-        text.addView(line("Connect ${Prefs.deviceName.removeSuffix(" TV Hub")} to Home Assistant", 30f, bold = true, top = 6))
-        text.addView(line("1.  Scan the code with your phone (same Wi-Fi as the TV)", 19f, 225, top = 26))
-        text.addView(line("2.  Sign in to Home Assistant on your phone", 19f, 225, top = 10))
-        text.addView(line("3.  Enter the MQTT login on the same page", 19f, 225, top = 10))
+        column.addView(line("HA TV Hub", 16f, 180, bold = true).apply { setTextColor(Color.rgb(90, 200, 250)) })
+        column.addView(line("Connect ${Prefs.deviceName.removeSuffix(" TV Hub")} to Home Assistant", 30f, bold = true, top = 6))
+        column.addView(line("1.  Scan the code with your phone (same Wi-Fi as the TV)", 19f, 225, top = 26))
+        column.addView(line("2.  Sign in to Home Assistant on your phone", 19f, 225, top = 10))
+        column.addView(line("3.  Enter the MQTT login on the same page", 19f, 225, top = 10))
         urlText = line("", 16f, 150, top = 26)
-        text.addView(urlText)
+        column.addView(urlText)
         status = line(PairingState.status.value, 20f, 255, bold = true, top = 26).apply {
             setTextColor(Color.rgb(90, 200, 250))
         }
-        text.addView(status)
-        text.addView(line("Back to close", 14f, 110, top = 26))
+        column.addView(status)
+        column.addView(line("Back to close", 14f, 110, top = 26))
 
         qr = ImageView(this).apply {
             setBackgroundColor(Color.WHITE)
             setPadding(dp(14), dp(14), dp(14), dp(14))
         }
 
-        root.addView(text, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(column, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(qr, LinearLayout.LayoutParams(dp(320), dp(320)).apply { marginStart = dp(48) })
         setContentView(root)
 
