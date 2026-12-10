@@ -79,7 +79,7 @@ class PairServer(port: Int, private val selfBase: String, private val code: Stri
             """
             <p>Sign in to Home Assistant on this phone. The TV then creates its own access token,
                which you can revoke later from your HA profile (Security &rarr; Long-lived access tokens).</p>
-            <form method="post" action="/start">
+            <form method="get" action="/start">
               <input type="hidden" name="code" value="$code">
               <label>Home Assistant address (as the TV reaches it)</label>
               <input name="ha_url" value="${esc(Prefs.haUrl.ifBlank { "http://homeassistant.local:8123" })}" inputmode="url" autocapitalize="off">
@@ -97,9 +97,15 @@ class PairServer(port: Int, private val selfBase: String, private val code: Stri
         val authorize = "$url/auth/authorize?response_type=code" +
             "&client_id=${enc(clientId)}&redirect_uri=${enc(redirectUri)}&state=${enc(code)}"
         PairingState.status.value = "Signing in on your phone…"
-        return NanoHTTPD.newFixedLengthResponse(Response.Status.TEMPORARY_REDIRECT, "text/html", "").apply {
-            addHeader("Location", authorize)
-        }
+        // A plain page that sends the browser on with a GET. (A 307 redirect after a form POST makes the
+        // browser POST to HA's sign-in page, which answers 405.)
+        val href = esc(authorize)
+        return page(
+            "Opening Home Assistant…",
+            "<meta http-equiv=\"refresh\" content=\"0;url=$href\">" +
+                "<script>location.replace(${JSONObject.quote(authorize)})</script>" +
+                "<p><a href=\"$href\">Continue to the Home Assistant sign-in</a></p>",
+        )
     }
 
     private fun callback(p: Map<String, String>): Response {
