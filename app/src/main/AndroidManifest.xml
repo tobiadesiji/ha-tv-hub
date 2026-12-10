@@ -153,6 +153,8 @@
             android:permission="android.permission.DUMP">
             <intent-filter>
                 <action android:name="uk.co.tsasystems.tvhub.PROVISION" />
+                <action android:name="uk.co.tsasystems.tvhub.BACKUP" />
+                <action android:name="uk.co.tsasystems.tvhub.RESTORE" />
             </intent-filter>
         </receiver>
     </application>

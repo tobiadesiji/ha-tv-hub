@@ -146,6 +146,20 @@ object Prefs {
 
     fun getRaw(key: String): String = str(key)
 
+    /** Every stored value, secrets and identity included: only for moving to a reinstall over ADB. */
+    fun dumpAll(): org.json.JSONObject {
+        val o = org.json.JSONObject()
+        for ((k, v) in sp.all) if (v is String) o.put(k, v)
+        return o
+    }
+
+    /** Replaces all stored values with a [dumpAll] result. */
+    fun restoreAll(o: org.json.JSONObject) {
+        val e = sp.edit().clear()
+        for (k in o.keys()) e.putString(k, o.optString(k))
+        e.commit()
+    }
+
     /** For values the app manages itself (not user settings): no change event. */
     fun setInternal(key: String, value: String) {
         sp.edit().putString(key, value).apply()
