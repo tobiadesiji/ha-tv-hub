@@ -80,12 +80,14 @@ object RemoteButtons {
         when (event.action) {
             KeyEvent.ACTION_DOWN -> if (event.repeatCount == 0) {
                 longFired.remove(name)
-                main.postDelayed({
+                val r = Runnable {
                     if (!longFired.contains(name) && downAt[name] != null) {
                         longFired += name
                         fire(name, "long_press")
                     }
-                }.also { longTimers[name] = it }, LONG_MS)
+                }
+                longTimers[name] = r
+                main.postDelayed(r, LONG_MS)
                 downAt[name] = SystemClock.uptimeMillis()
             }
             KeyEvent.ACTION_UP -> {
