@@ -62,6 +62,22 @@ class EspHomeServer(private val context: Context) {
         private const val LIST_TEXT = 97; private const val TEXT_STATE = 98; private const val TEXT_CMD = 99
         private const val LIST_EVENT = 107; private const val EVENT_RESP = 108
 
+        // Voice assistant (Assist satellite)
+        private const val SUBSCRIBE_VOICE = 89
+        private const val VOICE_REQUEST = 90
+        private const val VOICE_RESPONSE = 91
+        private const val VOICE_EVENT = 92
+        private const val VOICE_AUDIO = 106
+        private const val VOICE_ANNOUNCE = 119
+        private const val VOICE_ANNOUNCE_FINISHED = 120
+        private const val VOICE_CONFIG_REQUEST = 121
+        private const val VOICE_CONFIG_RESPONSE = 122
+        private const val VOICE_SET_CONFIG = 123
+
+        // VoiceAssistantFeature: VOICE_ASSISTANT | API_AUDIO | ANNOUNCE | START_CONVERSATION.
+        // No SPEAKER flag: HA sends spoken replies as URLs, which the TV plays itself.
+        private const val VOICE_FEATURES = 1 or 4 or 16 or 32
+
         private const val ARG_STRING = 3
         private const val ARG_INT = 1
 
@@ -101,10 +117,12 @@ class EspHomeServer(private val context: Context) {
     private val kOpenUrl = keyFor("open_url")
     private val kEvent = keyFor("notification_action")
     private val kAdminUrl = keyFor("admin_url")
+    private val kWakeWord = keyFor("wake_word")
     private val extraButtons = listOf(
         Triple("reload", "Reload web view", "mdi:refresh"),
         Triple("close_overlays", "Close pop-ups", "mdi:close-box-multiple"),
         Triple("pair", "Pair with phone", "mdi:qrcode"),
+        Triple("voice_talk", "Talk to Assist", "mdi:microphone"),
     )
     private val buttonKeys: Map<Int, String> =
         (RemoteKeys.KEYS.map { "remote_${it.first}" } + extraButtons.map { it.first }).associateBy { keyFor(it) }
@@ -120,6 +138,7 @@ class EspHomeServer(private val context: Context) {
         Service("notify", listOf("title" to ARG_STRING, "message" to ARG_STRING, "duration" to ARG_INT)),
         Service("show_camera", listOf("stream" to ARG_STRING, "title" to ARG_STRING, "duration" to ARG_INT)),
         Service("command", listOf("json" to ARG_STRING)),
+        Service("listen", emptyList()),
     )
     private val serviceByKey = services.associateBy { keyFor("service_${it.name}") }
 
@@ -216,6 +235,42 @@ class EspHomeServer(private val context: Context) {
 
     val clientCount: Int get() = clients.size
 
+    // ------------------------------------------------------------------ voice
+
+    /** True when Home Assistant has subscribed to this TV's voice assistant. */
+    val voiceReady: Boolean get() = clients.any { it.voiceSubscribed }
+
+    private fun voiceClient(): Client? = clients.firstOrNull { it.voiceSubscribed }
+
+    fun sendVoiceRequest(start: Boolean, conversationId: String = "", wakeWordPhrase: String = "") {
+        val w = ProtoWriter().bool(1, start)
+        if (start) {
+            w.string(2, conversationId)
+                .uint32(3, 1) // USE_VAD
+                .message(4, ProtoWriter().uint32(1, 0).uint32(2, 0).float(3, 1f))
+                .string(5, wakeWordPhrase)
+        }
+        voiceClient()?.send(VOICE_REQUEST, w)
+    }
+
+    fun sendVoiceAudio(pcm: ByteArray) {
+        voiceClient()?.send(VOICE_AUDIO, ProtoWriter().bytes(1, pcm))
+    }
+
+    fun sendAnnounceFinished(success: Boolean) {
+        voiceClient()?.send(VOICE_ANNOUNCE_FINISHED, ProtoWriter().bool(1, success))
+    }
+
+    private fun voiceConfiguration(): ProtoWriter {
+        val w = ProtoWriter()
+        for (m in uk.co.tsasystems.tvhub.voice.WakeWordModel.all(context)) {
+            w.message(1, ProtoWriter().string(1, m.id).string(2, m.phrase).strings(3, m.languages))
+        }
+        w.strings(2, listOf(Prefs.wakeWord))
+        w.uint32(3, 1)
+        return w
+    }
+
     /** Drops the HA connections so Home Assistant reconnects and re-reads the entity list. */
     fun refreshEntities() {
         clients.forEach { it.close() }
@@ -255,6 +310,7 @@ class EspHomeServer(private val context: Context) {
         private val output: OutputStream = socket.getOutputStream()
         @Volatile var subscribedStates = false
         @Volatile var subscribedServices = false
+        @Volatile var voiceSubscribed = false
 
         init { isDaemon = true }
 
@@ -357,8 +413,31 @@ class EspHomeServer(private val context: Context) {
                     sendStates()
                 }
                 SUBSCRIBE_HA_SERVICES -> subscribedServices = true
-                SWITCH_CMD -> if (msg.fixed32(1) == kScreensaver) {
-                    CommandRouter.handleSet(context, "screensaver", if (msg.bool(2)) "ON" else "OFF")
+                SUBSCRIBE_VOICE -> voiceSubscribed = msg.bool(1)
+                VOICE_RESPONSE -> uk.co.tsasystems.tvhub.voice.VoiceAssistant.onResponse(msg.varint(1).toInt(), msg.bool(2))
+                VOICE_EVENT -> {
+                    val data = msg.messages(2).associate { it.string(1) to it.string(2) }
+                    uk.co.tsasystems.tvhub.voice.VoiceAssistant.onEvent(msg.varint(1).toInt(), data)
+                }
+                VOICE_ANNOUNCE -> uk.co.tsasystems.tvhub.voice.VoiceAssistant.announce(
+                    msg.string(1), msg.string(2), msg.string(3), msg.bool(4),
+                )
+                VOICE_CONFIG_REQUEST -> send(VOICE_CONFIG_RESPONSE, voiceConfiguration())
+                VOICE_SET_CONFIG -> {
+                    val active = msg.fields[1].orEmpty().mapNotNull { (it as? ByteArray)?.toString(Charsets.UTF_8) }
+                    active.firstOrNull()?.let { id ->
+                        Prefs.wakeWord = id
+                        android.os.Handler(android.os.Looper.getMainLooper()).post { uk.co.tsasystems.tvhub.voice.VoiceAssistant.refresh() }
+                    }
+                }
+                VOICE_AUDIO -> Unit // TTS audio only comes with the SPEAKER feature, which we don't use
+                SWITCH_CMD -> when (msg.fixed32(1)) {
+                    kScreensaver -> CommandRouter.handleSet(context, "screensaver", if (msg.bool(2)) "ON" else "OFF")
+                    kWakeWord -> {
+                        Prefs.wakeWordEnabled = msg.bool(2)
+                        android.os.Handler(android.os.Looper.getMainLooper()).post { uk.co.tsasystems.tvhub.voice.VoiceAssistant.refresh() }
+                        pushStates()
+                    }
                 }
                 NUMBER_CMD -> if (msg.fixed32(1) == kVolume) {
                     CommandRouter.handleSet(context, "volume", msg.float(2).toString())
@@ -393,6 +472,7 @@ class EspHomeServer(private val context: Context) {
             .uint32(10, Prefs.adminPort.coerceAtLeast(0)) // HA's "Visit" link opens the admin page
             .string(12, Build.MANUFACTURER)
             .string(13, friendlyName)
+            .uint32(17, if (Prefs.voiceEnabled) VOICE_FEATURES else 0)
 
         private fun listEntities() {
             fun base(objectId: String, name: String, icon: String) = ProtoWriter()
@@ -407,6 +487,9 @@ class EspHomeServer(private val context: Context) {
             )
             send(LIST_BINARY_SENSOR, base("screen", "Screen", "").string(5, "power"))
             send(LIST_SWITCH, base("screensaver", "Screensaver", "").string(5, "mdi:fireplace"))
+            if (Prefs.voiceEnabled) {
+                send(LIST_SWITCH, base("wake_word", "Wake word", "").string(5, "mdi:account-voice"))
+            }
             send(
                 LIST_NUMBER,
                 base("volume", "Volume", "")
@@ -428,6 +511,7 @@ class EspHomeServer(private val context: Context) {
                 send(LIST_BUTTON, base("remote_$id", name, "").string(5, icon))
             }
             for ((id, name, icon) in extraButtons) {
+                if (id == "voice_talk" && !Prefs.voiceEnabled) continue
                 send(LIST_BUTTON, base(id, name, "").string(5, icon))
             }
             for (s in services) {
@@ -453,6 +537,7 @@ class EspHomeServer(private val context: Context) {
             )
             send(BINARY_SENSOR_STATE, ProtoWriter().fixed32(1, kScreen).bool(2, DeviceState.screenOn.value))
             send(SWITCH_STATE, ProtoWriter().fixed32(1, kScreensaver).bool(2, DeviceState.screensaverActive.value))
+            if (Prefs.voiceEnabled) send(SWITCH_STATE, ProtoWriter().fixed32(1, kWakeWord).bool(2, Prefs.wakeWordEnabled))
             val vol = DeviceState.volumePercent.value
             send(
                 NUMBER_STATE,
@@ -488,6 +573,7 @@ class EspHomeServer(private val context: Context) {
                 "show_camera" -> JSONObject().put("action", "camera").put("stream", str(0)).put("title", str(1))
                     .put("duration", int(2).takeIf { it > 0 } ?: 60)
                 "command" -> runCatching { JSONObject(str(0)) }.getOrNull()
+                "listen" -> JSONObject().put("action", "voice_talk")
                 else -> null
             } ?: return
             CommandRouter.run(context, cmd)

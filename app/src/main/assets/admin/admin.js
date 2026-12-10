@@ -41,7 +41,7 @@ function showSignIn() {
 
 // ------------------------------------------------------------------ navigation
 
-const pages = { now: initNow, home: initHome, screensaver: initScreensaver, popups: initPopups, device: initDevice, logs: loadLogs };
+const pages = { now: initNow, home: initHome, screensaver: initScreensaver, voice: initVoice, popups: initPopups, device: initDevice, logs: loadLogs };
 const started = new Set();
 
 function route() {
@@ -61,6 +61,7 @@ function route() {
     });
   }
   live.update();
+  voiceLive.update();
 }
 
 // ------------------------------------------------------------------ status
@@ -595,6 +596,79 @@ function showLogs() {
   pre.scrollTop = pre.scrollHeight;
 }
 
+// ------------------------------------------------------------------ Voice
+
+const V_CHECKS = ['enabled', 'wake_word_enabled', 'chime', 'remote_key'];
+const PHASES = {
+  idle: ['Idle', 'Press to ask Home Assistant something through the TV.'],
+  waiting: ['Starting…', 'Asking Home Assistant to listen.'],
+  listening: ['Listening', 'Speak now, near the TV.'],
+  thinking: ['Thinking', 'Home Assistant is working on it.'],
+  speaking: ['Answering', 'Playing the reply on the TV.'],
+  error: ['Stopped', 'Something went wrong. The TV shows the reason.'],
+};
+
+function renderVoice(v) {
+  const [title, hint] = PHASES[v.phase] || PHASES.idle;
+  $('#v-phase').textContent = title;
+  $('#v-hint').textContent = hint;
+  const active = v.phase !== 'idle' && v.phase !== 'error';
+  $('#v-talk').classList.toggle('on', active);
+  $('#v-talk').setAttribute('aria-label', active ? 'Stop' : 'Talk to Assist');
+  $('#v-level').value = Math.min(1, v.level * 4);
+  $('#v-prob').value = v.probability;
+  renderHealth($('#v-health'), [
+    [v.permission, v.permission ? 'Microphone allowed' : 'Microphone not allowed', v.permission ? 'The app can hear the room.' : 'Run the Update script again; it grants the microphone.'],
+    [v.microphone, v.microphone ? 'Microphone found' : 'No built-in microphone found', v.microphone ? 'The TV reports a microphone it can record from.' : 'Wake word needs a far-field mic. Push-to-talk may still work with a USB or remote mic.'],
+    [v.esphome && v.ha_connected, v.ha_connected ? 'Connected to Home Assistant' : 'Not connected for voice', v.ha_connected ? 'Assist is ready.' : (v.esphome ? 'Reload the ESPHome integration for this TV once.' : 'Voice needs the ESPHome integration (Device page).')],
+    [v.listening, v.listening ? 'Listening for the wake word' : 'Wake word off', v.listening ? `Say “${(v.wake_words.find((w) => w.id === v.wake_word) || {}).phrase || v.wake_word}”.` : 'Push-to-talk only.'],
+  ]);
+}
+
+const voiceLive = {
+  timer: null,
+  update() {
+    const want = !document.hidden && $('.page.active')?.dataset.page === 'voice' && started.has('voice');
+    if (want && !this.timer) this.timer = setInterval(() => this.tick(), 700);
+    if (!want && this.timer) { clearInterval(this.timer); this.timer = null; }
+  },
+  async tick() {
+    try { renderVoice(await api('voice')); } catch { /* next tick */ }
+  },
+};
+
+async function initVoice() {
+  const v = await api('voice');
+  const sel = $('#v-wake_word');
+  sel.innerHTML = '';
+  for (const w of v.wake_words) sel.append(new Option(w.phrase, w.id));
+  sel.value = v.wake_word;
+  for (const k of V_CHECKS) $(`#v-${k}`).checked = !!v[k];
+  $('#v-sensitivity').value = v.sensitivity;
+  const sensOut = () => {
+    const n = Number($('#v-sensitivity').value);
+    $('#v-sens-out').textContent = n === 0 ? 'normal' : (n > 0 ? `+${n}` : `${n}`);
+  };
+  $('#v-sensitivity').addEventListener('input', sensOut);
+  sensOut();
+  renderVoice(v);
+
+  $('#v-talk').addEventListener('click', async () => {
+    const stop = $('#v-talk').classList.contains('on');
+    try { await api('voice/talk', { stop }); } catch (e) { toast(e.message, true); }
+  });
+  $('#save-voice').addEventListener('click', async () => {
+    const body = { wake_word: sel.value, sensitivity: Number($('#v-sensitivity').value) };
+    for (const k of V_CHECKS) body[k] = $(`#v-${k}`).checked;
+    try {
+      renderVoice(await api('voice', body));
+      $('#v-status').textContent = 'Saved.';
+      toast('Voice settings saved');
+    } catch (e) { toast(e.message, true); }
+  });
+  voiceLive.update();
+}
+
 // ------------------------------------------------------------------ start
 
 document.addEventListener('click', (e) => {
@@ -602,7 +676,7 @@ document.addEventListener('click', (e) => {
   if (!b) return;
   command(JSON.parse(b.dataset.cmd)).then(() => toast('Sent to the TV'));
 });
-document.addEventListener('visibilitychange', () => live.update());
+document.addEventListener('visibilitychange', () => { live.update(); voiceLive.update(); });
 window.addEventListener('hashchange', route);
 
 (async function start() {

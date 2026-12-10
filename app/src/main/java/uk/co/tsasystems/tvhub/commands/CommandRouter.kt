@@ -124,6 +124,10 @@ object CommandRouter {
 
             "pair" -> PairActivity.open(context)
 
+            "voice_talk" -> uk.co.tsasystems.tvhub.voice.VoiceAssistant.startListening(null)
+            "voice_stop" -> uk.co.tsasystems.tvhub.voice.VoiceAssistant.stop()
+            "voice_toggle" -> uk.co.tsasystems.tvhub.voice.VoiceAssistant.toggle()
+
             // Change non-secret settings remotely, e.g. {"action":"config","integration":"esphome"}.
             "config" -> {
                 val allowed = setOf(

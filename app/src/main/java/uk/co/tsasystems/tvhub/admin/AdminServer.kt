@@ -157,6 +157,23 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
                 ScreensaverConfig.save(body)
                 json(ScreensaverConfig.load().toJson())
             }
+            Method.GET to "voice" -> json(voiceStatus())
+            Method.POST to "voice" -> {
+                body.optBoolean("enabled").let { if (body.has("enabled")) Prefs.voiceEnabled = it }
+                if (body.has("wake_word_enabled")) Prefs.wakeWordEnabled = body.optBoolean("wake_word_enabled")
+                body.optString("wake_word").takeIf { it in uk.co.tsasystems.tvhub.voice.WakeWordModel.IDS }?.let { Prefs.wakeWord = it }
+                if (body.has("sensitivity")) Prefs.wakeSensitivity = body.optInt("sensitivity")
+                if (body.has("remote_key")) Prefs.voiceRemoteKey = body.optBoolean("remote_key")
+                if (body.has("chime")) Prefs.voiceChime = body.optBoolean("chime")
+                json(voiceStatus())
+            }
+            Method.POST to "voice/talk" -> {
+                val action = if (body.optBoolean("stop")) "voice_stop" else "voice_talk"
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    CommandRouter.run(context, JSONObject().put("action", action))
+                }
+                ok()
+            }
             Method.GET to "ha/entities" -> json(haEntities())
             Method.GET to "logs" -> NanoHTTPD.newFixedLengthResponse(Response.Status.OK, "text/plain; charset=utf-8", logs())
             Method.GET to "export" -> json(exportConfig())
@@ -166,6 +183,30 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
             }
             else -> json(Response.Status.NOT_FOUND, JSONObject().put("error", "Unknown endpoint"))
         }
+    }
+
+    private fun voiceStatus(): JSONObject {
+        val va = uk.co.tsasystems.tvhub.voice.VoiceAssistant
+        val words = JSONArray()
+        for (m in uk.co.tsasystems.tvhub.voice.WakeWordModel.all(context)) {
+            words.put(JSONObject().put("id", m.id).put("phrase", m.phrase))
+        }
+        return JSONObject()
+            .put("enabled", Prefs.voiceEnabled)
+            .put("wake_word_enabled", Prefs.wakeWordEnabled)
+            .put("wake_word", Prefs.wakeWord)
+            .put("sensitivity", Prefs.wakeSensitivity)
+            .put("remote_key", Prefs.voiceRemoteKey)
+            .put("chime", Prefs.voiceChime)
+            .put("wake_words", words)
+            .put("permission", uk.co.tsasystems.tvhub.voice.AudioCapture.hasPermission(context))
+            .put("microphone", uk.co.tsasystems.tvhub.voice.AudioCapture.hasMicrophone(context))
+            .put("ha_connected", uk.co.tsasystems.tvhub.esphome.EspHomeServer.current?.voiceReady == true)
+            .put("esphome", Prefs.esphomeEnabled)
+            .put("listening", va.listeningForWakeWord)
+            .put("phase", va.phase.value.name.lowercase())
+            .put("level", va.level().toDouble())
+            .put("probability", va.wakeProbability().toDouble())
     }
 
     // ------------------------------------------------------------------ sign-in
@@ -416,6 +457,11 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
         .put("app", "ha-tv-hub")
         .put("version", BuildConfig.VERSION_NAME)
         .put("screensaver", ScreensaverConfig.load().toJson())
+        .put("voice", voiceStatus().let { v ->
+            JSONObject().put("enabled", v.get("enabled")).put("wake_word_enabled", v.get("wake_word_enabled"))
+                .put("wake_word", v.get("wake_word")).put("sensitivity", v.get("sensitivity"))
+                .put("remote_key", v.get("remote_key")).put("chime", v.get("chime"))
+        })
         .put("settings", JSONObject().apply { for (k in adminKeys) put(k, Prefs.effective(k)) })
         .put("launcher", JSONObject(Prefs.launcherConfigJson.ifBlank { "{}" }))
 
@@ -427,6 +473,14 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
         }
         body.optJSONObject("launcher")?.let { if (it.length() > 0) saveLauncher(it) }
         body.optJSONObject("screensaver")?.let { ScreensaverConfig.save(it) }
+        body.optJSONObject("voice")?.let { v ->
+            if (v.has("enabled")) Prefs.voiceEnabled = v.optBoolean("enabled")
+            if (v.has("wake_word_enabled")) Prefs.wakeWordEnabled = v.optBoolean("wake_word_enabled")
+            v.optString("wake_word").takeIf { it in uk.co.tsasystems.tvhub.voice.WakeWordModel.IDS }?.let { Prefs.wakeWord = it }
+            if (v.has("sensitivity")) Prefs.wakeSensitivity = v.optInt("sensitivity")
+            if (v.has("remote_key")) Prefs.voiceRemoteKey = v.optBoolean("remote_key")
+            if (v.has("chime")) Prefs.voiceChime = v.optBoolean("chime")
+        }
     }
 
     // ------------------------------------------------------------------ responses

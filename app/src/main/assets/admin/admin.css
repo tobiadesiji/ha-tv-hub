@@ -205,3 +205,18 @@ textarea:focus { border-color: var(--amber); outline: none; }
 .check input { width: 18px; height: 18px; accent-color: var(--amber); }
 input[type="range"] { accent-color: var(--amber); padding: 0; height: 44px; }
 output { color: var(--text); font-weight: 700; }
+
+/* Voice */
+.voice-live { display: flex; gap: 22px; align-items: center; margin: 6px 0 24px; }
+.talk { width: 92px; height: 92px; border-radius: 50%; flex: none; border: 1px solid var(--line); background: var(--surface); color: var(--text); cursor: pointer; display: grid; place-items: center; transition: background .15s, box-shadow .2s; }
+.talk svg { width: 38px; height: 38px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.talk:hover { border-color: var(--amber); }
+.talk.on { background: var(--amber); color: var(--amber-ink); border-color: var(--amber); box-shadow: 0 0 0 8px rgba(240, 166, 74, .18); }
+.voice-read { display: grid; gap: 4px; min-width: 0; flex: 1; }
+.voice-read b { font-size: 22px; }
+.voice-read > span { color: var(--muted); }
+.meters { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 6px 20px; margin-top: 10px; }
+.meters label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.meters meter { width: 100%; height: 8px; }
+.note { color: var(--muted); font-size: 14px; max-width: 70ch; }
+@media (max-width: 640px) { .talk { width: 72px; height: 72px; } }

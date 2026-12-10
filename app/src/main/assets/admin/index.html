@@ -25,6 +25,7 @@
       <a href="#now" data-page="now"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 20h8"/></svg><span>Now</span></a>
       <a href="#home" data-page="home"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="6" rx="1.5"/><rect x="14" y="14" width="7" height="6" rx="1.5"/></svg><span>Home screen</span></a>
       <a href="#screensaver" data-page="screensaver"><svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg><span>Screensaver</span></a>
+      <a href="#voice" data-page="voice"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg><span>Voice</span></a>
       <a href="#popups" data-page="popups"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><rect x="12" y="6.5" width="7" height="5" rx="1"/></svg><span>Pop-ups</span></a>
       <a href="#device" data-page="device"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg><span>Device</span></a>
       <a href="#logs" data-page="logs"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 10h14M5 14h9M5 18h6"/></svg><span>Logs</span></a>
@@ -217,6 +218,51 @@
         <div class="savebar"><span id="ss-status"></span>
           <button class="btn" id="ss-preview">Preview on the TV</button>
           <button class="btn primary" id="save-ss">Save screensaver</button>
+        </div>
+      </section>
+
+      <!-- Voice -->
+      <section class="page" data-page="voice">
+        <header class="page-head">
+          <h1>Voice</h1>
+          <p>The TV works as an Assist satellite in Home Assistant. Say the wake word, or press Talk, and the TV answers through its speakers.</p>
+        </header>
+
+        <div class="voice-live">
+          <button class="talk" id="v-talk" aria-label="Talk to Assist">
+            <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
+          </button>
+          <div class="voice-read">
+            <b id="v-phase">Idle</b>
+            <span id="v-hint">Press to ask Home Assistant something through the TV.</span>
+            <div class="meters">
+              <label>Microphone<meter id="v-level" min="0" max="1" low="0.02" high="0.3" optimum="0.15" value="0"></meter></label>
+              <label>Wake word<meter id="v-prob" min="0" max="1" high="0.9" optimum="0.2" value="0"></meter></label>
+            </div>
+          </div>
+        </div>
+
+        <ul id="v-health" class="health"></ul>
+
+        <h2>Listening</h2>
+        <div class="checks">
+          <label class="check"><input type="checkbox" id="v-enabled"> Voice assistant on</label>
+          <label class="check"><input type="checkbox" id="v-wake_word_enabled"> Listen for the wake word</label>
+          <label class="check"><input type="checkbox" id="v-chime"> Beep when listening starts</label>
+          <label class="check"><input type="checkbox" id="v-remote_key"> Use the remote's voice button for Assist</label>
+        </div>
+        <div class="field-row">
+          <label>Wake word<select id="v-wake_word"></select></label>
+          <label>Sensitivity <output id="v-sens-out"></output><input id="v-sensitivity" type="range" min="-10" max="10" step="1"></label>
+        </div>
+        <p class="note">Raise sensitivity if the TV misses you; lower it if it wakes up on its own. The wake word is detected on the TV — nothing is sent until it hears it.
+        The remote's voice button only reaches this app when the accessibility service is on; most remotes keep their own microphone for Google, so pressing Talk here or a Home Assistant button is the reliable push-to-talk.</p>
+
+        <h2>From Home Assistant</h2>
+        <p class="note">Ask with <code>assist_satellite.start_conversation</code>, speak with <code>assist_satellite.announce</code>, choose the conversation agent and voice under Settings → Voice assistants, and pick the wake word on the TV's device page. The <i>Talk to Assist</i> button and <i>Wake word</i> switch work in dashboards and automations.</p>
+
+        <div class="savebar"><span id="v-status"></span>
+          <button class="btn primary" id="save-voice">Save voice settings</button>
         </div>
       </section>
 

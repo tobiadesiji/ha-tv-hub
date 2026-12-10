@@ -53,6 +53,21 @@ class HubService : LifecycleService() {
         private const val CHANNEL = "hub"
         private const val NOTIFICATION_ID = 1
 
+        const val ACTION_MICROPHONE = "uk.co.tsasystems.tvhub.MICROPHONE"
+
+        /**
+         * Re-declares the service with the microphone type. Android only allows that while the app is
+         * in front, so the launcher calls this when it becomes visible.
+         */
+        fun enableMicrophone(context: Context) {
+            if (!uk.co.tsasystems.tvhub.voice.AudioCapture.hasPermission(context)) return
+            try {
+                ContextCompat.startForegroundService(context, Intent(context, HubService::class.java).setAction(ACTION_MICROPHONE))
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not enable microphone: ${e.message}")
+            }
+        }
+
         fun start(context: Context) {
             try {
                 ContextCompat.startForegroundService(context, Intent(context, HubService::class.java))
@@ -90,16 +105,18 @@ class HubService : LifecycleService() {
 
         startBridge()
         startEspHome()
+        uk.co.tsasystems.tvhub.voice.VoiceAssistant.init(applicationContext)
         startAdmin()
 
         // Restart the bridge when connection settings change.
         lifecycleScope.launch {
             Prefs.changes
-                .filter { it in setOf(Prefs.MQTT_HOST, Prefs.MQTT_PORT, Prefs.MQTT_USER, Prefs.MQTT_PASS, Prefs.MQTT_TLS, Prefs.NODE_ID, Prefs.DEVICE_NAME, Prefs.HA_URL, Prefs.INTEGRATION, Prefs.ADMIN_PORT) }
+                .filter { it in setOf(Prefs.MQTT_HOST, Prefs.MQTT_PORT, Prefs.MQTT_USER, Prefs.MQTT_PASS, Prefs.MQTT_TLS, Prefs.NODE_ID, Prefs.DEVICE_NAME, Prefs.HA_URL, Prefs.INTEGRATION, Prefs.ADMIN_PORT, Prefs.VOICE_ENABLED) }
                 .debounce(1500)
                 .collect {
                     restartBridge()
                     restartEspHome()
+                    uk.co.tsasystems.tvhub.voice.VoiceAssistant.refresh()
                     if (admin?.listeningPort != Prefs.adminPort) {
                         admin?.stopServer()
                         admin = null
@@ -123,6 +140,17 @@ class HubService : LifecycleService() {
                 }
         }
 
+        // Wake word settings take effect without reconnecting anything.
+        lifecycleScope.launch {
+            Prefs.changes
+                .filter { it in setOf(Prefs.WAKE_WORD_ENABLED, Prefs.WAKE_WORD, Prefs.WAKE_SENSITIVITY) }
+                .debounce(500)
+                .collect {
+                    uk.co.tsasystems.tvhub.voice.VoiceAssistant.forceReload()
+                    esphome?.pushStates()
+                }
+        }
+
         // Launcher config from a URL, refreshed every 15 minutes.
         lifecycleScope.launch {
             while (true) {
@@ -142,6 +170,11 @@ class HubService : LifecycleService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+        if (intent?.action == ACTION_MICROPHONE) {
+            val first = !micDeclared
+            startAsForeground(withMicrophone = true)
+            if (first && micDeclared) uk.co.tsasystems.tvhub.voice.VoiceAssistant.restartCapture()
+        }
         return START_STICKY
     }
 
@@ -156,7 +189,9 @@ class HubService : LifecycleService() {
         super.onDestroy()
     }
 
-    private fun startAsForeground() {
+    private var micDeclared = false
+
+    private fun startAsForeground(withMicrophone: Boolean = false) {
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             nm.createNotificationChannel(
@@ -170,8 +205,16 @@ class HubService : LifecycleService() {
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .build()
-        val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
+        val base = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+        val mic = if (Build.VERSION.SDK_INT >= 30 && (withMicrophone || micDeclared)) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+        try {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, base or mic)
+            if (mic != 0) micDeclared = true
+        } catch (e: Exception) {
+            // Not allowed from the background: run without the microphone type for now.
+            Log.w(TAG, "Microphone type refused: ${e.message}")
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, base)
+        }
     }
 
     private fun startBridge() {

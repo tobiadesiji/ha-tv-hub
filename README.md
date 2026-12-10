@@ -203,10 +203,30 @@ rest of the year). Add a wallpaper image, an accent colour and a card size, choo
 and in what order, and add at-a-glance chips. On the TV, hold OK on an app to favourite, move or hide
 it; hidden apps come back from the **Hidden apps** card.
 
+## Voice
+
+The TV is an **Assist satellite** in Home Assistant, over the same ESPHome connection: it shows up with
+an `assist_satellite` entity, a *Talk to Assist* button and a *Wake word* switch.
+
+- **Wake word on the TV.** Okay Nabu, Hey Jarvis, Hey Mycroft or Alexa, detected on the TV with
+  [microWakeWord](https://github.com/kahrendt/microWakeWord) models; nothing leaves the TV until it hears
+  the word. Pick the word on the TV's device page in HA or on the admin page's **Voice** tab, and tune the
+  sensitivity there (the meters show what the TV hears). Needs a TV with a built-in far-field mic.
+- **Push-to-talk** for TVs without one: the Talk button on the admin page, the HA button entity, the
+  `listen` action, or (optional) the remote's voice button when the accessibility service is on.
+- Replies play on the TV and duck whatever is playing; follow-up questions are listened for
+  automatically. `assist_satellite.announce` and `assist_satellite.start_conversation` speak on the TV.
+- The installer grants the microphone (`RECORD_AUDIO`). If Google's own hands-free listening is on, it
+  may compete for the mic: turn it off under Settings → Privacy → Google Assistant if the wake word
+  doesn't respond.
+
+Bundled wake word models are © their authors under Apache 2.0 (see `assets/wakeword/`); the audio
+feature front end is TensorFlow's microfrontend (Apache 2.0) with KISS FFT (BSD).
+
 ## Building
 
 ```bash
-./gradlew assembleRelease   # JDK 17, Android SDK 35
+./gradlew assembleRelease   # JDK 17, Android SDK 35, NDK + CMake 3.22.1
 ```
 
 CI builds an APK on every push and publishes it to the rolling
@@ -229,8 +249,6 @@ release.
 
 - App allow/block lists with schedules (replacing HA-side "YouTube lock" automations)
 - Bedtime mode: sleep timer with an on-screen countdown
-- TTS announcements on the TV with ducking
-- Remote-admin web page on the TV for setup without ADB
 - Privileged actions (any key press, force-stop) through Shizuku or local ADB
 
 ## Licence

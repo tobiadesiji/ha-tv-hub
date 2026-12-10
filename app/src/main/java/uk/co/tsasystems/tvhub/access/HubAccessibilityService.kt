@@ -55,6 +55,10 @@ class HubAccessibilityService : AccessibilityService() {
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
         DeviceState.lastInputAt = android.os.SystemClock.elapsedRealtime()
+        if (Prefs.voiceRemoteKey && event.keyCode in setOf(KeyEvent.KEYCODE_SEARCH, KeyEvent.KEYCODE_ASSIST, KeyEvent.KEYCODE_VOICE_ASSIST)) {
+            if (event.action == KeyEvent.ACTION_UP) uk.co.tsasystems.tvhub.voice.VoiceAssistant.toggle()
+            return true
+        }
         if (event.keyCode == KeyEvent.KEYCODE_HOME && Prefs.homeOverride) {
             if (event.action == KeyEvent.ACTION_UP) LauncherActivity.bringToFront(this)
             return true

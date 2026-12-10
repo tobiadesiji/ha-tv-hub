@@ -124,6 +124,7 @@ class LauncherActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         reloadApps()
+        HubService.enableMicrophone(this)
     }
 
     override fun onDestroy() {

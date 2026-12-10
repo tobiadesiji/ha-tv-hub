@@ -32,12 +32,19 @@ object Prefs {
     const val LAUNCHER_CONFIG_JSON = "launcher_config_json"
     const val INTEGRATION = "integration"
     const val ADMIN_PORT = "admin_port"
+    const val VOICE_ENABLED = "voice_enabled"
+    const val WAKE_WORD_ENABLED = "wake_word_enabled"
+    const val WAKE_WORD = "wake_word"
+    const val WAKE_SENSITIVITY = "wake_sensitivity"
+    const val VOICE_REMOTE_KEY = "voice_remote_key"
+    const val VOICE_CHIME = "voice_chime"
 
     /** Keys that can be provisioned/edited (string form). */
     val EDITABLE_KEYS = listOf(
         HA_URL, HA_TOKEN, MQTT_HOST, MQTT_PORT, MQTT_USER, MQTT_PASS, MQTT_TLS,
         DEVICE_NAME, NODE_ID, CAMERA_URL_TEMPLATE, LAUNCHER_CONFIG_URL,
         SCREENSAVER_MODE, SCREENSAVER_URL, WEATHER_ENTITY, HOME_OVERRIDE, INTEGRATION, ADMIN_PORT,
+        VOICE_ENABLED, WAKE_WORD_ENABLED, WAKE_WORD, WAKE_SENSITIVITY, VOICE_REMOTE_KEY, VOICE_CHIME,
     )
 
     private lateinit var sp: SharedPreferences
@@ -148,6 +155,37 @@ object Prefs {
         get() = str(INTEGRATION).trim().lowercase().ifBlank { if (mqttUser.isBlank()) "esphome" else "both" }
         set(v) = put(INTEGRATION, v.trim().lowercase())
 
+    private fun bool(key: String, def: Boolean) = str(key, def.toString()).toBooleanStrictOrNull() ?: def
+
+    /** Voice assistant (Assist satellite over ESPHome). */
+    var voiceEnabled: Boolean
+        get() = bool(VOICE_ENABLED, true)
+        set(v) = put(VOICE_ENABLED, v.toString())
+
+    /** Always-on wake word listening on the TV's microphone. */
+    var wakeWordEnabled: Boolean
+        get() = bool(WAKE_WORD_ENABLED, true)
+        set(v) = put(WAKE_WORD_ENABLED, v.toString())
+
+    /** Bundled microWakeWord model id: okay_nabu, hey_jarvis, hey_mycroft, alexa. */
+    var wakeWord: String
+        get() = str(WAKE_WORD).ifBlank { "okay_nabu" }
+        set(v) = put(WAKE_WORD, v.trim())
+
+    /** -10..+10: higher triggers more easily. */
+    var wakeSensitivity: Int
+        get() = (str(WAKE_SENSITIVITY, "0").toIntOrNull() ?: 0).coerceIn(-10, 10)
+        set(v) = put(WAKE_SENSITIVITY, v.coerceIn(-10, 10).toString())
+
+    /** Use the remote's voice/search button for push-to-talk instead of Google. */
+    var voiceRemoteKey: Boolean
+        get() = bool(VOICE_REMOTE_KEY, false)
+        set(v) = put(VOICE_REMOTE_KEY, v.toString())
+
+    var voiceChime: Boolean
+        get() = bool(VOICE_CHIME, true)
+        set(v) = put(VOICE_CHIME, v.toString())
+
     /** Remote admin web page port; 0 turns it off. */
     val adminPort: Int get() = str(ADMIN_PORT, "8124").toIntOrNull() ?: 8124
 
@@ -162,6 +200,12 @@ object Prefs {
         CAMERA_URL_TEMPLATE -> cameraUrlTemplate
         ADMIN_PORT -> adminPort.toString()
         MQTT_TLS -> mqttTls.toString()
+        VOICE_ENABLED -> voiceEnabled.toString()
+        WAKE_WORD_ENABLED -> wakeWordEnabled.toString()
+        WAKE_WORD -> wakeWord
+        WAKE_SENSITIVITY -> wakeSensitivity.toString()
+        VOICE_REMOTE_KEY -> voiceRemoteKey.toString()
+        VOICE_CHIME -> voiceChime.toString()
         else -> getRaw(key)
     }
 
