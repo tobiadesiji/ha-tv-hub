@@ -82,7 +82,8 @@ class EspHomeServer(private val context: Context) {
         private const val MEDIA_PLAYER_STATE = 64
         private const val MEDIA_PLAYER_CMD = 65
         // PAUSE | VOLUME_SET | VOLUME_MUTE | PLAY_MEDIA | VOLUME_STEP | STOP | PLAY | BROWSE_MEDIA | MEDIA_ANNOUNCE
-        private const val MEDIA_FEATURES = 1 or 4 or 8 or 512 or 1024 or 4096 or 16384 or 131072 or 1048576
+        // ... | TURN_ON | TURN_OFF
+        private const val MEDIA_FEATURES = 1 or 4 or 8 or 128 or 256 or 512 or 1024 or 4096 or 16384 or 131072 or 1048576
         private const val LIST_UPDATE = 116
         private const val UPDATE_STATE = 117
         private const val UPDATE_CMD = 118
@@ -128,6 +129,8 @@ class EspHomeServer(private val context: Context) {
     private val kShowCamera = keyFor("show_camera")
     private val kOpenUrl = keyFor("open_url")
     private val kPopupTitle = keyFor("popup_title")
+    private val kPower = keyFor("power")
+    private val kStayConnected = keyFor("stay_connected")
     private val kPopupMessage = keyFor("popup_message")
     private val kPopupSeconds = keyFor("popup_seconds")
     private val kEvent = keyFor("notification_action")
@@ -570,6 +573,16 @@ class EspHomeServer(private val context: Context) {
                     }
                 }
                 SWITCH_CMD -> when (msg.fixed32(1)) {
+                    kPower -> {
+                        if (msg.bool(2)) uk.co.tsasystems.tvhub.service.PowerControl.turnOn(context)
+                        else uk.co.tsasystems.tvhub.service.PowerControl.turnOff()
+                        pushStates()
+                    }
+                    kStayConnected -> {
+                        uk.co.tsasystems.tvhub.service.PowerControl.stayConnected = msg.bool(2)
+                        uk.co.tsasystems.tvhub.service.PowerControl.onScreen(context, DeviceState.screenOn.value)
+                        pushStates()
+                    }
                     kScreensaver -> CommandRouter.handleSet(context, "screensaver", if (msg.bool(2)) "ON" else "OFF")
                     kWakeWord -> {
                         Prefs.wakeWordEnabled = msg.bool(2)
@@ -655,6 +668,8 @@ class EspHomeServer(private val context: Context) {
                     else if (!watcher.command("play_pause")) RemoteKeys.send(context, "play_pause")
                     6 -> RemoteKeys.send(context, "volume_up")
                     7 -> RemoteKeys.send(context, "volume_down")
+                    12 -> uk.co.tsasystems.tvhub.service.PowerControl.turnOn(context)
+                    13 -> uk.co.tsasystems.tvhub.service.PowerControl.turnOff()
                 }
             }
             pushStates()
@@ -686,6 +701,11 @@ class EspHomeServer(private val context: Context) {
             send(
                 LIST_TEXT_SENSOR,
                 base("missing_permissions", "Missing permissions", "").string(5, "mdi:shield-alert-outline").enumValue(7, 2),
+            )
+            send(LIST_SWITCH, base("power", "Power", "").string(5, "mdi:television").string(9, "switch"))
+            send(
+                LIST_SWITCH,
+                base("stay_connected", "Stay connected in standby", "").string(5, "mdi:lan-connect").enumValue(8, 1),
             )
             send(LIST_SWITCH, base("screensaver", "Screensaver", "").string(5, "mdi:fireplace"))
             send(LIST_UPDATE, base("app_update", "App update", "").enumValue(7, 1).string(8, "firmware"))
@@ -755,6 +775,8 @@ class EspHomeServer(private val context: Context) {
             )
             send(BINARY_SENSOR_STATE, ProtoWriter().fixed32(1, kScreen).bool(2, DeviceState.screenOn.value))
             send(SWITCH_STATE, ProtoWriter().fixed32(1, kScreensaver).bool(2, DeviceState.screensaverActive.value))
+            send(SWITCH_STATE, ProtoWriter().fixed32(1, kPower).bool(2, DeviceState.screenOn.value))
+            send(SWITCH_STATE, ProtoWriter().fixed32(1, kStayConnected).bool(2, uk.co.tsasystems.tvhub.service.PowerControl.stayConnected))
             val np = uk.co.tsasystems.tvhub.media.MediaWatcher.now.value
             val own = uk.co.tsasystems.tvhub.media.UrlPlayer.state.value
             val mpState = when {

@@ -59,6 +59,14 @@ With MQTT the entities are:
 
 `<tv>` is the node id you give the TV (for example `living_room_tv`).
 
+### Turning the TV on and off
+
+The **Power** switch (and the media player's on/off) wakes the TV box or puts it to sleep. With HDMI-CEC
+turned on in the TV's settings (Anynet+, Bravia Sync, SimpLink and so on), the TV follows. Turning off
+needs the accessibility service. A sleeping box normally drops off the network, so while the screen is
+off the app keeps the box connected (**Stay connected in standby**, on by default; switch it off to save a
+little standby power, at the cost of not being able to turn the TV on from Home Assistant).
+
 ### Pop-ups from the device page
 
 Type into **Pop-up message** (and optionally **Pop-up title**) on the TV's device page or a dashboard and

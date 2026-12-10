@@ -87,8 +87,14 @@ class HubService : LifecycleService() {
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
-                Intent.ACTION_SCREEN_ON -> DeviceState.screenOn.value = true
-                Intent.ACTION_SCREEN_OFF -> DeviceState.screenOn.value = false
+                Intent.ACTION_SCREEN_ON -> {
+                    DeviceState.screenOn.value = true
+                    PowerControl.onScreen(context, true)
+                }
+                Intent.ACTION_SCREEN_OFF -> {
+                    DeviceState.screenOn.value = false
+                    PowerControl.onScreen(context, false)
+                }
             }
         }
     }
