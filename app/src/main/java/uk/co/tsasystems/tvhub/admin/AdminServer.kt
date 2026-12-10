@@ -375,12 +375,7 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
     }
 
     private fun saveLauncher(body: JSONObject) {
-        val text = body.toString()
-        require(LauncherConfigStore.update(text)) { "Invalid home screen layout" }
-        // Keep MQTT's retained copy in step, or it would overwrite this on the next reconnect.
-        MqttBridge.current?.let { it.publish("${it.base}/launcher/config", text, retain = true) }
-        MqttBridge.current?.publishDiscovery()
-        EspHomeServer.current?.refreshEntities()
+        require(LauncherConfigStore.saveAndSync(body.toString())) { "Invalid home screen layout" }
     }
 
     private fun haEntities(): JSONArray {

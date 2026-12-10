@@ -76,7 +76,9 @@ class LauncherActivity : ComponentActivity() {
                 try {
                     LauncherConfigStore.config.collect { cfg ->
                         val weather = cfg.weatherEntity ?: Prefs.weatherEntity.ifBlank { null }
-                        HaEntityStream.watch(cfg.tiles.map { it.entity }.toSet() + listOfNotNull(weather))
+                        HaEntityStream.watch(
+                            cfg.tiles.map { it.entity }.toSet() + cfg.glance.map { it.entity } + listOfNotNull(weather)
+                        )
                     }
                 } finally {
                     HaEntityStream.stop()
@@ -104,6 +106,15 @@ class LauncherActivity : ComponentActivity() {
                     onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
                     onSystemSettings = {
                         CommandRouter.startActivity(this, Intent(Settings.ACTION_SETTINGS))
+                    },
+                    onToggleFavourite = { pkg -> lifecycleScope.launch(Dispatchers.IO) { LauncherConfigStore.toggleFavourite(pkg) } },
+                    onMoveFavourite = { pkg, d -> lifecycleScope.launch(Dispatchers.IO) { LauncherConfigStore.moveFavourite(pkg, d) } },
+                    onSetHidden = { pkg, h -> lifecycleScope.launch(Dispatchers.IO) { LauncherConfigStore.setHidden(pkg, h) } },
+                    onAppInfo = { pkg ->
+                        CommandRouter.startActivity(
+                            this,
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$pkg")),
+                        )
                     },
                 )
             }

@@ -270,7 +270,7 @@ private fun FanControls(state: EntityState?, call: ServiceCall, firstFocus: Focu
 // ------------------------------------------------------------------ building blocks
 
 @Composable
-private fun DetailSection(title: String, content: @Composable () -> Unit) {
+internal fun DetailSection(title: String, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.75f))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -280,7 +280,7 @@ private fun DetailSection(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun ChipButton(label: String, modifier: Modifier = Modifier, active: Boolean = false, onClick: () -> Unit) {
+internal fun ChipButton(label: String, modifier: Modifier = Modifier, active: Boolean = false, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         modifier = modifier.height(46.dp),

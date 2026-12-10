@@ -2,6 +2,9 @@
 
 package uk.co.tsasystems.tvhub.launcher
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -17,20 +20,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -39,9 +48,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
+import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
@@ -51,30 +62,41 @@ import androidx.tv.material3.darkColorScheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import okhttp3.Request
 import uk.co.tsasystems.tvhub.core.AppCatalog
 import uk.co.tsasystems.tvhub.core.AppEntry
 import uk.co.tsasystems.tvhub.core.HaTile
 import uk.co.tsasystems.tvhub.core.LauncherConfig
 import uk.co.tsasystems.tvhub.core.Prefs
 import uk.co.tsasystems.tvhub.ha.EntityState
+import uk.co.tsasystems.tvhub.ha.HaApi
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
-
-private val Accent = Color(0xFF5AC8FA)
-private val CardIdle = Color(0x26FFFFFF)
-private val CardOn = Color(0xFF2B6CB0)
+import kotlin.math.sin
+import kotlin.random.Random
 
 @Composable
 fun TvHubTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = darkColorScheme(primary = Accent), content = content)
+    MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF5AC8FA)), content = content)
 }
 
 private object ArtCache {
     val map = ConcurrentHashMap<String, Pair<ImageBitmap?, Boolean>>()
 }
+
+private data class CardSize(val width: Dp, val height: Dp)
+
+private fun cardSize(name: String) = when (name) {
+    "small" -> CardSize(160.dp, 90.dp)
+    "large" -> CardSize(240.dp, 135.dp)
+    else -> CardSize(196.dp, 110.dp)
+}
+
+/** Everything the home screen draws with, resolved from the config. */
+private class Look(val theme: HubTheme, val card: CardSize)
 
 @Composable
 fun LauncherScreen(
@@ -88,18 +110,35 @@ fun LauncherScreen(
     onDashboard: (String) -> Unit,
     onSettings: () -> Unit,
     onSystemSettings: () -> Unit,
+    onToggleFavourite: (String) -> Unit,
+    onMoveFavourite: (String, Int) -> Unit,
+    onSetHidden: (String, Boolean) -> Unit,
+    onAppInfo: (String) -> Unit,
 ) {
+    val theme = remember(config.theme, config.accent) { HubTheme.byId(config.theme).withAccent(config.accent) }
+    val look = Look(theme, cardSize(config.cardSize))
+
     val visibleApps = apps.filter { it.packageName !in config.hiddenApps }
+    val hiddenApps = apps.filter { it.packageName in config.hiddenApps }
     val pinned = config.pinnedApps.mapNotNull { p -> visibleApps.firstOrNull { it.packageName == p } }
     val others = visibleApps.filter { it.packageName !in config.pinnedApps }
-    val firstFocus = remember { FocusRequester() }
+    val sections = config.sections
+
     var detailTile by remember { mutableStateOf<HaTile?>(null) }
-    val focusSection = when {
-        pinned.isNotEmpty() -> "pinned"
-        config.tiles.isNotEmpty() -> "tiles"
-        others.isNotEmpty() -> "apps"
-        else -> "dashboards"
-    }
+    var appOptions by remember { mutableStateOf<AppEntry?>(null) }
+    var showHidden by remember { mutableStateOf(false) }
+
+    // First focusable section, in the order the sections are shown.
+    val firstFocus = remember { FocusRequester() }
+    val focusSection = sections.firstOrNull {
+        when (it) {
+            "favourites" -> pinned.isNotEmpty()
+            "tiles" -> config.tiles.isNotEmpty()
+            "apps" -> others.isNotEmpty() || hiddenApps.isNotEmpty()
+            "dashboards" -> true
+            else -> false
+        }
+    } ?: "system"
 
     LaunchedEffect(focusSection, apps.size) {
         delay(150)
@@ -109,63 +148,86 @@ fun LauncherScreen(
     fun Modifier.initialFocus(section: String, index: Int) =
         if (section == focusSection && index == 0) this.focusRequester(firstFocus) else this
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF0B1424), Color(0xFF060A12))))
-    ) {
+    val weatherId = config.weatherEntity ?: Prefs.weatherEntity.ifBlank { null }
+
+    Box(Modifier.fillMaxSize()) {
+        ThemeBackground(theme, config.wallpaper)
+
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 48.dp, vertical = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item { Header(title, (config.weatherEntity ?: Prefs.weatherEntity.ifBlank { null })?.let { states[it] }) }
+            item { Header(title, weatherId?.let { states[it] }, theme) }
 
-            if (pinned.isNotEmpty()) item {
-                Section("Favourites") {
-                    itemsIndexed(pinned) { i, app ->
-                        AppCard(app, Modifier.initialFocus("pinned", i)) { onApp(app) }
-                    }
-                }
-            }
+            for (section in sections) when (section) {
+                "glance" -> if (config.glance.isNotEmpty()) item { GlanceRow(config.glance, states, theme) }
 
-            if (config.tiles.isNotEmpty()) item {
-                Section("Home  ·  hold OK for more controls") {
-                    itemsIndexed(config.tiles) { i, tile ->
-                        val state = states[tile.entity]
-                        TileCard(
-                            name = tile.name ?: state?.friendlyName ?: tile.entity,
-                            icon = tile.icon ?: iconFor(tile.entity),
-                            state = state,
-                            modifier = Modifier.initialFocus("tiles", i),
-                            onLongClick = { detailTile = tile },
-                        ) { onTile(tile.entity) }
-                    }
-                }
-            }
-
-            item {
-                Section("Dashboards & settings") {
-                    itemsIndexed(config.dashboards) { i, d ->
-                        ActionCard("▦", d.name, Modifier.initialFocus("dashboards", i)) { onDashboard(d.path) }
-                    }
-                    item {
-                        ActionCard(
-                            "⚙", "TV Hub settings",
-                            if (config.dashboards.isEmpty()) Modifier.initialFocus("dashboards", 0) else Modifier,
-                        ) { onSettings() }
-                    }
-                    item { ActionCard("☰", "Android settings", Modifier) { onSystemSettings() } }
-                }
-            }
-
-            others.chunked(6).forEachIndexed { rowIndex, row ->
-                item {
-                    Section(if (rowIndex == 0) "Apps" else null) {
-                        itemsIndexed(row) { i, app ->
-                            AppCard(app, Modifier.initialFocus("apps", rowIndex * 6 + i)) { onApp(app) }
+                "favourites" -> if (pinned.isNotEmpty()) item {
+                    Section("Favourites", theme) {
+                        itemsIndexed(pinned) { i, app ->
+                            AppCard(app, look, Modifier.initialFocus("favourites", i), { appOptions = app }) { onApp(app) }
                         }
                     }
+                }
+
+                "tiles" -> if (config.tiles.isNotEmpty()) item {
+                    Section("Home  ·  hold OK for more controls", theme) {
+                        itemsIndexed(config.tiles) { i, tile ->
+                            val state = states[tile.entity]
+                            TileCard(
+                                name = tile.name ?: state?.friendlyName ?: tile.entity,
+                                icon = tile.icon ?: iconFor(tile.entity),
+                                state = state,
+                                look = look,
+                                modifier = Modifier.initialFocus("tiles", i),
+                                onLongClick = { detailTile = tile },
+                            ) { onTile(tile.entity) }
+                        }
+                    }
+                }
+
+                "dashboards" -> item {
+                    Section("Dashboards & settings", theme) {
+                        itemsIndexed(config.dashboards) { i, d ->
+                            ActionCard("▦", d.name, look, Modifier.initialFocus("dashboards", i)) { onDashboard(d.path) }
+                        }
+                        item {
+                            ActionCard("⚙", "TV Hub settings", look, if (config.dashboards.isEmpty()) Modifier.initialFocus("dashboards", 0) else Modifier) { onSettings() }
+                        }
+                        item { ActionCard("☰", "Android settings", look, Modifier) { onSystemSettings() } }
+                    }
+                }
+
+                "apps" -> {
+                    val rows = others.chunked(6)
+                    rows.forEachIndexed { rowIndex, row ->
+                        item {
+                            Section(if (rowIndex == 0) "Apps  ·  hold OK to favourite or hide" else null, theme) {
+                                itemsIndexed(row) { i, app ->
+                                    AppCard(app, look, Modifier.initialFocus("apps", rowIndex * 6 + i), { appOptions = app }) { onApp(app) }
+                                }
+                                if (rowIndex == rows.lastIndex && hiddenApps.isNotEmpty()) item {
+                                    ActionCard("◌", "Hidden apps (${hiddenApps.size})", look, Modifier) { showHidden = true }
+                                }
+                            }
+                        }
+                    }
+                    if (rows.isEmpty() && hiddenApps.isNotEmpty()) item {
+                        Section("Apps", theme) {
+                            item {
+                                ActionCard("◌", "Hidden apps (${hiddenApps.size})", look, Modifier.initialFocus("apps", 0)) { showHidden = true }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Settings stay reachable even when the dashboards section is turned off.
+            if ("dashboards" !in sections) item {
+                Section(null, theme) {
+                    item { ActionCard("⚙", "TV Hub settings", look, Modifier.initialFocus("system", 0)) { onSettings() } }
+                    item { ActionCard("☰", "Android settings", look, Modifier) { onSystemSettings() } }
                 }
             }
         }
@@ -181,11 +243,105 @@ fun LauncherScreen(
                 onDismiss = { detailTile = null },
             )
         }
+
+        appOptions?.let { app ->
+            val idx = config.pinnedApps.indexOf(app.packageName)
+            AppOptionsDialog(
+                app = app,
+                favouriteIndex = idx,
+                favouriteCount = config.pinnedApps.size,
+                onFavourite = { onToggleFavourite(app.packageName); appOptions = null },
+                onMove = { d -> onMoveFavourite(app.packageName, d) },
+                onHide = { onSetHidden(app.packageName, true); appOptions = null },
+                onAppInfo = { onAppInfo(app.packageName); appOptions = null },
+                onDismiss = { appOptions = null },
+            )
+        }
+
+        if (showHidden) {
+            HiddenAppsDialog(
+                apps = hiddenApps,
+                onShow = { onSetHidden(it.packageName, false) },
+                onOpen = { showHidden = false; onApp(it) },
+                onDismiss = { showHidden = false },
+            )
+        }
     }
 }
 
+// ------------------------------------------------------------------ background
+
 @Composable
-private fun Header(title: String, weather: EntityState?) {
+private fun ThemeBackground(theme: HubTheme, wallpaperUrl: String?) {
+    val wallpaper by produceState<ImageBitmap?>(null, wallpaperUrl) {
+        value = wallpaperUrl?.let { loadImage(it) }
+    }
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(theme.background))) {
+        wallpaper?.let { img ->
+            Image(
+                img, null,
+                Modifier.fillMaxSize().then(if (theme.glass) Modifier.blur(28.dp) else Modifier),
+                contentScale = ContentScale.Crop,
+            )
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = theme.wallpaperScrim)))
+        }
+        if (theme.glows.isNotEmpty()) {
+            Canvas(Modifier.fillMaxSize()) {
+                for (g in theme.glows) {
+                    val c = Offset(size.width * g.x, size.height * g.y)
+                    val r = size.maxDimension * g.radius
+                    drawCircle(Brush.radialGradient(listOf(g.color, Color.Transparent), center = c, radius = r), radius = r, center = c)
+                }
+            }
+        }
+        if (theme.snow) Snowfall()
+    }
+}
+
+private class Flake(val x: Float, val y: Float, val r: Float, val speed: Float, val phase: Float)
+
+@Composable
+private fun Snowfall() {
+    val flakes = remember { List(70) { Flake(Random.nextFloat(), Random.nextFloat(), 1.2f + Random.nextFloat() * 2.6f, 0.015f + Random.nextFloat() * 0.04f, Random.nextFloat() * 6.28f) } }
+    var time by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        var last = 0L
+        while (true) {
+            withFrameNanos { now ->
+                if (last != 0L) time += (now - last) / 1_000_000_000f
+                last = now
+            }
+        }
+    }
+    Canvas(Modifier.fillMaxSize()) {
+        val t = time
+        for (f in flakes) {
+            val y = ((f.y + t * f.speed) % 1f) * size.height
+            val x = ((f.x + 0.015f * sin(t * 0.7f + f.phase)) % 1f) * size.width
+            drawCircle(Color.White.copy(alpha = 0.55f), radius = f.r * density, center = Offset(x, y))
+        }
+    }
+}
+
+/** Loads an image from a URL; HA paths (starting with /) are fetched with the TV's token. */
+internal suspend fun loadImage(url: String): ImageBitmap? = withContext(Dispatchers.IO) {
+    runCatching {
+        val full = if (url.startsWith("/")) Prefs.haUrl + url else url
+        val req = Request.Builder().url(full)
+        if (url.startsWith("/") || (Prefs.haUrl.isNotBlank() && full.startsWith(Prefs.haUrl))) {
+            req.header("Authorization", "Bearer ${Prefs.haToken}")
+        }
+        HaApi.http.newCall(req.build()).execute().use { r ->
+            if (!r.isSuccessful) return@use null
+            r.body?.byteStream()?.use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
+        }
+    }.getOrNull()
+}
+
+// ------------------------------------------------------------------ header & glance
+
+@Composable
+private fun Header(title: String, weather: EntityState?, theme: HubTheme) {
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
             value = System.currentTimeMillis()
@@ -194,38 +350,56 @@ private fun Header(title: String, weather: EntityState?) {
     }
     val time = remember(now) { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now)) }
     val date = remember(now) { SimpleDateFormat("EEEE d MMMM", Locale.getDefault()).format(Date(now)) }
-    val weatherText = weather?.let {
-        val t = it.attributes.optDouble("temperature", Double.NaN)
-        val unit = it.attributes.optString("temperature_unit", "°")
-        val cond = it.state.replace('-', ' ').replace('_', ' ').replaceFirstChar { c -> c.uppercase() }
-        if (t.isNaN()) cond else "${t.roundToInt()}$unit · $cond"
-    }
+    val weatherText = weather?.let { weatherLine(it) }
 
-    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.Bottom) {
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 34.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-            Text(
-                listOfNotNull(date, weatherText).joinToString("   ·   "),
-                fontSize = 18.sp,
-                color = Color.White.copy(alpha = 0.7f),
-            )
+            Text(title, fontSize = 34.sp, fontWeight = FontWeight.SemiBold, color = theme.text)
+            Text(listOfNotNull(date, weatherText).joinToString("   ·   "), fontSize = 18.sp, color = theme.muted)
         }
-        Text(time, fontSize = 56.sp, fontWeight = FontWeight.Light, color = Color.White)
+        Text(time, fontSize = 56.sp, fontWeight = FontWeight.Light, color = theme.text)
     }
 }
 
+internal fun weatherLine(it: EntityState): String {
+    val t = it.attributes.optDouble("temperature", Double.NaN)
+    val unit = it.attributes.optString("temperature_unit", "°")
+    val cond = it.state.replace('-', ' ').replace('_', ' ').replaceFirstChar { c -> c.uppercase() }
+    return if (t.isNaN()) cond else "${t.roundToInt()}$unit · $cond"
+}
+
 @Composable
-private fun Section(
-    title: String?,
-    content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
-) {
+private fun GlanceRow(items: List<HaTile>, states: Map<String, EntityState>, theme: HubTheme) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(items) { t ->
+            val st = states[t.entity]
+            Row(
+                Modifier
+                    .background(theme.card, RoundedCornerShape(50))
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(t.icon ?: iconFor(t.entity), fontSize = 16.sp)
+                Spacer(Modifier.width(8.dp))
+                Text(t.name ?: st?.friendlyName ?: t.entity, fontSize = 15.sp, color = theme.muted, maxLines = 1)
+                Spacer(Modifier.width(8.dp))
+                Text(describe(st), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = theme.text, maxLines = 1)
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ rows & cards
+
+@Composable
+private fun Section(title: String?, theme: HubTheme, content: LazyListScope.() -> Unit) {
     Column {
         if (title != null) {
             Text(
                 title,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Medium,
-                color = Color.White.copy(alpha = 0.85f),
+                color = theme.muted,
                 modifier = Modifier.padding(bottom = 4.dp),
             )
         }
@@ -238,23 +412,28 @@ private fun Section(
 }
 
 @Composable
-private fun cardColors(on: Boolean = false) = ClickableSurfaceDefaults.colors(
-    containerColor = if (on) CardOn else CardIdle,
-    contentColor = Color.White,
-    focusedContainerColor = if (on) CardOn else Color(0x4DFFFFFF),
-    focusedContentColor = Color.White,
+private fun surfaceColors(theme: HubTheme, on: Boolean = false) = ClickableSurfaceDefaults.colors(
+    containerColor = if (on) theme.cardOn else theme.card,
+    contentColor = if (on && theme.id == "minimal") Color.Black else theme.text,
+    focusedContainerColor = if (on) theme.cardOn else theme.cardFocused,
+    focusedContentColor = if (on && theme.id == "minimal") Color.Black else theme.text,
 )
 
 @Composable
-private fun AppCard(app: AppEntry, modifier: Modifier, onClick: () -> Unit) {
+private fun surfaceBorder(theme: HubTheme) = ClickableSurfaceDefaults.border(
+    border = theme.border?.let { Border(BorderStroke(1.dp, it), shape = RoundedCornerShape(theme.radius)) } ?: Border.None,
+    focusedBorder = Border(BorderStroke(2.dp, theme.accent), shape = RoundedCornerShape(theme.radius)),
+)
+
+@Composable
+private fun AppCard(app: AppEntry, look: Look, modifier: Modifier, onLongClick: () -> Unit, onClick: () -> Unit) {
     val context = LocalContext.current
+    val theme = look.theme
     val art by produceState(ArtCache.map[app.packageName], app.packageName) {
         if (value == null) {
             value = withContext(Dispatchers.IO) {
                 val (drawable, isBanner) = AppCatalog.loadArt(context, app)
-                val bmp = drawable?.let {
-                    if (isBanner) it.toBitmap(320, 180) else it.toBitmap(128, 128)
-                }?.asImageBitmap()
+                val bmp = drawable?.let { if (isBanner) it.toBitmap(320, 180) else it.toBitmap(128, 128) }?.asImageBitmap()
                 (bmp to isBanner).also { pair -> ArtCache.map[app.packageName] = pair }
             }
         }
@@ -263,9 +442,11 @@ private fun AppCard(app: AppEntry, modifier: Modifier, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Surface(
             onClick = onClick,
-            modifier = modifier.size(width = 196.dp, height = 110.dp),
-            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-            colors = cardColors(),
+            onLongClick = onLongClick,
+            modifier = modifier.size(width = look.card.width, height = look.card.height),
+            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(theme.radius)),
+            colors = surfaceColors(theme),
+            border = surfaceBorder(theme),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
         ) {
             val bitmap = art?.first
@@ -286,10 +467,10 @@ private fun AppCard(app: AppEntry, modifier: Modifier, onClick: () -> Unit) {
         Text(
             app.label,
             fontSize = 13.sp,
-            color = Color.White.copy(alpha = 0.6f),
+            color = theme.muted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(196.dp).padding(top = 6.dp),
+            modifier = Modifier.width(look.card.width).padding(top = 6.dp),
         )
     }
 }
@@ -299,56 +480,56 @@ private fun TileCard(
     name: String,
     icon: String,
     state: EntityState?,
+    look: Look,
     modifier: Modifier,
     onLongClick: () -> Unit,
     onClick: () -> Unit,
 ) {
+    val theme = look.theme
     val on = state?.isOn == true
     Surface(
         onClick = onClick,
         onLongClick = onLongClick,
-        modifier = modifier.size(width = 196.dp, height = 110.dp),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
-        colors = cardColors(on),
+        modifier = modifier.size(width = look.card.width, height = look.card.height),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(theme.radius)),
+        colors = surfaceColors(theme, on),
+        border = surfaceBorder(theme),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
     ) {
         Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Text(icon, fontSize = 26.sp)
             Column {
                 Text(name, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    describe(state),
-                    fontSize = 13.sp,
-                    color = Color.White.copy(alpha = 0.7f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Text(describe(state), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
             }
         }
     }
 }
 
 @Composable
-private fun ActionCard(icon: String, label: String, modifier: Modifier, onClick: () -> Unit) {
+private fun ActionCard(icon: String, label: String, look: Look, modifier: Modifier, onClick: () -> Unit) {
+    val theme = look.theme
     Surface(
         onClick = onClick,
-        modifier = modifier.size(width = 196.dp, height = 110.dp),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
-        colors = cardColors(),
+        modifier = modifier.size(width = look.card.width, height = look.card.height),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(theme.radius)),
+        colors = surfaceColors(theme),
+        border = surfaceBorder(theme),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
     ) {
         Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Text(icon, fontSize = 26.sp, color = Accent)
+            Text(icon, fontSize = 26.sp, color = theme.accent)
             Text(label, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
-private fun describe(state: EntityState?): String {
+internal fun describe(state: EntityState?): String {
     if (state == null) return "…"
     val domain = state.entityId.substringBefore('.')
     return when {
         domain == "sensor" -> state.state + (state.attributes.optString("unit_of_measurement").let { if (it.isBlank()) "" else " $it" })
+        domain == "weather" -> weatherLine(state)
         domain == "climate" -> state.attributes.optDouble("current_temperature", Double.NaN)
             .let { if (it.isNaN()) state.state else "${it.roundToInt()}° · ${state.state}" }
         domain == "light" && state.isOn -> state.attributes.optInt("brightness", -1)
@@ -358,7 +539,7 @@ private fun describe(state: EntityState?): String {
     }
 }
 
-private fun iconFor(entity: String): String = when (entity.substringBefore('.')) {
+internal fun iconFor(entity: String): String = when (entity.substringBefore('.')) {
     "light" -> "💡"
     "switch" -> "⏻"
     "fan" -> "🌀"
@@ -369,6 +550,9 @@ private fun iconFor(entity: String): String = when (entity.substringBefore('.'))
     "scene" -> "🎨"
     "script" -> "▶"
     "camera" -> "📷"
+    "weather" -> "⛅"
+    "calendar" -> "📅"
+    "person" -> "👤"
     "sensor", "binary_sensor" -> "📈"
     else -> "🏠"
 }
