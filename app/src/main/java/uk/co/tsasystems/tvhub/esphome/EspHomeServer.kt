@@ -356,25 +356,39 @@ class EspHomeServer(private val context: Context) {
             }
         }
 
+        // Writes go through one background thread: callers include the main thread (voice, buttons),
+        // where Android forbids network I/O, and frames must stay in order.
+        private val writer = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "esphome-writer").apply { isDaemon = true }
+        }
+
         fun close() {
             runCatching { socket.close() }
             clients.remove(this)
+            writer.shutdown()
         }
 
         fun send(type: Int, w: ProtoWriter) = send(type, w.toByteArray())
 
-        @Synchronized
         fun send(type: Int, payload: ByteArray) {
             val frame = ByteArrayOutputStream(payload.size + 8)
             frame.write(0)
             writeVarint(frame, payload.size)
             writeVarint(frame, type)
             frame.write(payload)
+            val bytes = frame.toByteArray()
             try {
-                output.write(frame.toByteArray())
-                output.flush()
-            } catch (e: Exception) {
-                close()
+                writer.execute {
+                    try {
+                        output.write(bytes)
+                        output.flush()
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Send failed: ${e.javaClass.simpleName} ${e.message}")
+                        close()
+                    }
+                }
+            } catch (e: java.util.concurrent.RejectedExecutionException) {
+                // connection already closed
             }
         }
 
