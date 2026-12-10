@@ -42,7 +42,7 @@
               <div id="shot-empty" class="shot-empty">Live view appears here once the accessibility service is on.</div>
             </div>
             <div class="screen-bar">
-              <span class="now-app"><span class="led" id="screen-led"></span><span id="now-app">–</span></span>
+              <span class="now-app"><span class="led" id="screen-led"></span><span id="now-app">–</span><span id="now-media" class="now-media"></span></span>
               <label class="switch"><input type="checkbox" id="live" checked><span>Live view</span></label>
             </div>
           </div>
@@ -365,6 +365,13 @@
         <h2>Permissions</h2>
         <ul id="perms" class="health"></ul>
         <div class="actions"><button class="btn" data-cmd='{"action":"setup"}'>Open setup on the TV</button></div>
+
+        <h2>Remote buttons in Home Assistant</h2>
+        <p class="sub">Each press shows up on the TV's <i>Remote button</i> event entity (press, double press, long press) and as an <code>esphome.tvhub_remote_button</code> event, so any button can run an automation. Needs the accessibility service.</p>
+        <div class="checks"><label class="check"><input type="checkbox" id="rb-events"> Send remote button presses to Home Assistant</label></div>
+        <p class="sub">Take over these buttons: they only go to Home Assistant, not to the TV. Press a button on the remote to see its name: <b id="rb-last">none yet</b>.</p>
+        <div class="chips" id="rb-capture"></div>
+        <div class="actions"><button class="btn" id="rb-save">Save remote buttons</button></div>
 
         <h2>Updates</h2>
         <p class="sub" id="up-line">Checking…</p>

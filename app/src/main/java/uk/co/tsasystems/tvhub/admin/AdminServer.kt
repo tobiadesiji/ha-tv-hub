@@ -166,6 +166,15 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
                 if (body.has("chime")) Prefs.voiceChime = body.optBoolean("chime")
                 json(voiceStatus())
             }
+            Method.GET to "remote" -> json(remoteJson())
+            Method.POST to "remote" -> {
+                if (body.has("events")) Prefs.remoteEvents = body.optBoolean("events")
+                body.optJSONArray("capture")?.let { a ->
+                    val valid = uk.co.tsasystems.tvhub.remote.RemoteButtons.BUTTONS.keys
+                    Prefs.remoteCapture = (0 until a.length()).map { a.optString(it) }.filter { it in valid }.toSet()
+                }
+                json(remoteJson())
+            }
             Method.GET to "update" -> json(uk.co.tsasystems.tvhub.update.Updater.toJson())
             Method.POST to "update" -> {
                 if (body.has("channel")) Prefs.updateChannel = body.optString("channel")
@@ -205,6 +214,13 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
             else -> json(Response.Status.NOT_FOUND, JSONObject().put("error", "Unknown endpoint"))
         }
     }
+
+    private fun remoteJson(): JSONObject = JSONObject()
+        .put("events", Prefs.remoteEvents)
+        .put("capture", JSONArray(Prefs.remoteCapture.toList()))
+        .put("buttons", JSONArray(uk.co.tsasystems.tvhub.remote.RemoteButtons.BUTTONS.keys.toList()))
+        .put("last", uk.co.tsasystems.tvhub.remote.RemoteButtons.last.value)
+        .put("accessibility", DeviceState.accessibilityActive.value)
 
     private fun voiceStatus(): JSONObject {
         val va = uk.co.tsasystems.tvhub.voice.VoiceAssistant
@@ -358,6 +374,10 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
                 .put("screenshots", HubAccessibilityService.instance != null && Build.VERSION.SDK_INT >= 30)
                 .put("dpad", HubAccessibilityService.instance != null && Build.VERSION.SDK_INT >= 33))
             .put("permission_list", uk.co.tsasystems.tvhub.setup.Permissions.toJson(context))
+            .put("media", uk.co.tsasystems.tvhub.media.MediaWatcher.now.value.let { m ->
+                JSONObject().put("state", m.state.name.lowercase()).put("title", m.title).put("artist", m.artist).put("app", m.appLabel)
+                    .put("available", uk.co.tsasystems.tvhub.media.MediaWatcher.available)
+            })
             .put("state", JSONObject()
                 .put("foreground_app", pkg ?: JSONObject.NULL)
                 .put("foreground_label", AppCatalog.labelFor(context, pkg) ?: JSONObject.NULL)

@@ -59,6 +59,29 @@ With MQTT the entities are:
 
 `<tv>` is the node id you give the TV (for example `living_room_tv`).
 
+### Media player and remote buttons
+
+- **Media player** (`media_player.<tv>_media`): play, pause, stop, volume, mute, and **play media on the
+  TV** from Home Assistant (radio, TTS, local media, browse media sources), including announcements that
+  duck whatever is playing. With *Notification access* it follows what any app is playing, sends
+  play/pause straight to that app, and fills the **Media title / artist / app** sensors. (ESPHome media
+  players can't carry artwork or next/previous; the remote buttons above cover skipping.)
+- **Remote buttons as triggers:** turn on *Send remote button presses to Home Assistant* (admin page →
+  Device). Every press then appears on the **Remote button** event entity as `<button>_press`,
+  `<button>_double_press` or `<button>_long_press`, and as an `esphome.tvhub_remote_button` event
+  (`button`, `action`, `tv`). Buttons you *take over* (say the colour buttons) only go to Home Assistant:
+
+  ```yaml
+  triggers:
+    - trigger: state
+      entity_id: event.living_room_tv_remote_button
+      attribute: event_type
+      to: red_long_press
+  actions:
+    - action: light.toggle
+      target: { area_id: living_room }
+  ```
+
 ## Install
 
 1. **Get the APK** from the [latest release](../../releases/latest) (Stable), or the rolling

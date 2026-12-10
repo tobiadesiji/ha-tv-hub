@@ -59,6 +59,7 @@ class HubAccessibilityService : AccessibilityService() {
             if (event.action == KeyEvent.ACTION_UP) uk.co.tsasystems.tvhub.voice.VoiceAssistant.toggle()
             return true
         }
+        if (uk.co.tsasystems.tvhub.remote.RemoteButtons.onKey(event)) return true
         if (event.keyCode == KeyEvent.KEYCODE_HOME && Prefs.homeOverride) {
             if (event.action == KeyEvent.ACTION_UP) LauncherActivity.bringToFront(this)
             return true

@@ -168,6 +168,7 @@ class HubService : LifecycleService() {
         // Updates: check shortly after start, then every 6 hours. With automatic updates on, install
         // only while nobody is using the TV (screen off or screensaver showing, nothing playing).
         uk.co.tsasystems.tvhub.update.Updater.init(applicationContext)
+        uk.co.tsasystems.tvhub.media.UrlPlayer.init(applicationContext)
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             delay(90_000L)
             while (true) {

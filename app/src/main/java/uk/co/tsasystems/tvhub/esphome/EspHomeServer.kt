@@ -78,6 +78,11 @@ class EspHomeServer(private val context: Context) {
         // No SPEAKER flag: HA sends spoken replies as URLs, which the TV plays itself.
         private const val VOICE_FEATURES = 1 or 4 or 16 or 32
 
+        private const val LIST_MEDIA_PLAYER = 63
+        private const val MEDIA_PLAYER_STATE = 64
+        private const val MEDIA_PLAYER_CMD = 65
+        // PAUSE | VOLUME_SET | VOLUME_MUTE | PLAY_MEDIA | VOLUME_STEP | STOP | PLAY | BROWSE_MEDIA | MEDIA_ANNOUNCE
+        private const val MEDIA_FEATURES = 1 or 4 or 8 or 512 or 1024 or 4096 or 16384 or 131072 or 1048576
         private const val LIST_UPDATE = 116
         private const val UPDATE_STATE = 117
         private const val UPDATE_CMD = 118
@@ -126,6 +131,11 @@ class EspHomeServer(private val context: Context) {
     private val kWakeWord = keyFor("wake_word")
     private val kUpdate = keyFor("app_update")
     private val kMissing = keyFor("missing_permissions")
+    private val kMedia = keyFor("media")
+    private val kMediaTitle = keyFor("media_title")
+    private val kMediaArtist = keyFor("media_artist")
+    private val kMediaApp = keyFor("media_app")
+    private val kRemoteButton = keyFor("remote_button")
     private val extraButtons = listOf(
         Triple("reload", "Reload web view", "mdi:refresh"),
         Triple("close_overlays", "Close pop-ups", "mdi:close-box-multiple"),
@@ -321,6 +331,20 @@ class EspHomeServer(private val context: Context) {
                 val all = JSONObject(data.toString()).put("event_type", type).put("tv", deviceName)
                 for (k in all.keys()) {
                     w.message(2, ProtoWriter().string(1, k).string(2, all.opt(k)?.takeIf { it != JSONObject.NULL }?.toString() ?: ""))
+                }
+                c.send(HA_ACTION, w)
+            }
+        }
+    }
+
+    /** A remote button press for HA: the event entity, plus an `esphome.tvhub_remote_button` event. */
+    fun fireRemoteButton(button: String, action: String) {
+        for (c in clients) {
+            if (c.subscribedStates) c.send(EVENT_RESP, ProtoWriter().fixed32(1, kRemoteButton).string(2, "${button}_$action"))
+            if (c.subscribedServices) {
+                val w = ProtoWriter().string(1, "esphome.tvhub_remote_button").bool(5, true)
+                for ((k, v) in listOf("button" to button, "action" to action, "tv" to deviceName)) {
+                    w.message(2, ProtoWriter().string(1, k).string(2, v))
                 }
                 c.send(HA_ACTION, w)
             }
@@ -546,6 +570,7 @@ class EspHomeServer(private val context: Context) {
                         pushStates()
                     }
                 }
+                MEDIA_PLAYER_CMD -> if (msg.fixed32(1) == kMedia) handleMediaCommand(msg)
                 NUMBER_CMD -> if (msg.fixed32(1) == kVolume) {
                     CommandRouter.handleSet(context, "volume", msg.float(2).toString())
                 }
@@ -583,6 +608,37 @@ class EspHomeServer(private val context: Context) {
             .bool(19, true) // api_encryption_supported
             .bool(26, EncryptionKey.get() == null) // api_encryption_provisionable
 
+        private fun handleMediaCommand(msg: ProtoReader) {
+            val own = uk.co.tsasystems.tvhub.media.UrlPlayer
+            val watcher = uk.co.tsasystems.tvhub.media.MediaWatcher
+            fun transport(action: String) {
+                if (own.active) {
+                    when (action) { "play" -> own.resume(); "pause" -> own.pause(); "stop" -> own.stop() }
+                } else if (!watcher.command(action)) {
+                    RemoteKeys.send(context, if (action == "play" || action == "pause") "play_pause" else action)
+                }
+            }
+            if (msg.bool(6)) {
+                own.play(msg.string(7), msg.bool(8) && msg.bool(9))
+            } else if (msg.bool(4)) {
+                CommandRouter.handleSet(context, "volume", (msg.float(5) * 100f).toString())
+            } else if (msg.bool(2)) {
+                val am = context.getSystemService(android.media.AudioManager::class.java)
+                when (msg.varint(3).toInt()) {
+                    0 -> transport("play")
+                    1 -> transport("pause")
+                    2 -> transport("stop")
+                    3 -> am?.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_MUTE, 0)
+                    4 -> am?.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_UNMUTE, 0)
+                    5 -> if (own.active) transport(if (own.state.value == uk.co.tsasystems.tvhub.media.UrlPlayer.State.PLAYING) "pause" else "play")
+                    else if (!watcher.command("play_pause")) RemoteKeys.send(context, "play_pause")
+                    6 -> RemoteKeys.send(context, "volume_up")
+                    7 -> RemoteKeys.send(context, "volume_down")
+                }
+            }
+            pushStates()
+        }
+
         private fun listEntities() {
             fun base(objectId: String, name: String, icon: String) = ProtoWriter()
                 .string(1, objectId)
@@ -595,6 +651,17 @@ class EspHomeServer(private val context: Context) {
                 base("admin_url", "Admin page", "").string(5, "mdi:web").enumValue(7, 2), // entity_category = diagnostic
             )
             send(LIST_BINARY_SENSOR, base("screen", "Screen", "").string(5, "power"))
+            send(LIST_MEDIA_PLAYER, base("media", "Media", "").string(5, "mdi:television-play").bool(8, true).uint32(11, MEDIA_FEATURES))
+            send(LIST_TEXT_SENSOR, base("media_title", "Media title", "").string(5, "mdi:music-note"))
+            send(LIST_TEXT_SENSOR, base("media_artist", "Media artist", "").string(5, "mdi:account-music"))
+            send(LIST_TEXT_SENSOR, base("media_app", "Media app", "").string(5, "mdi:application-outline"))
+            send(
+                LIST_EVENT,
+                base("remote_button", "Remote button", "")
+                    .string(5, "mdi:remote")
+                    .string(8, "button")
+                    .strings(9, uk.co.tsasystems.tvhub.remote.RemoteButtons.EVENT_TYPES),
+            )
             send(
                 LIST_TEXT_SENSOR,
                 base("missing_permissions", "Missing permissions", "").string(5, "mdi:shield-alert-outline").enumValue(7, 2),
@@ -651,6 +718,27 @@ class EspHomeServer(private val context: Context) {
             )
             send(BINARY_SENSOR_STATE, ProtoWriter().fixed32(1, kScreen).bool(2, DeviceState.screenOn.value))
             send(SWITCH_STATE, ProtoWriter().fixed32(1, kScreensaver).bool(2, DeviceState.screensaverActive.value))
+            val np = uk.co.tsasystems.tvhub.media.MediaWatcher.now.value
+            val own = uk.co.tsasystems.tvhub.media.UrlPlayer.state.value
+            val mpState = when {
+                own == uk.co.tsasystems.tvhub.media.UrlPlayer.State.ANNOUNCING -> 4
+                own == uk.co.tsasystems.tvhub.media.UrlPlayer.State.PLAYING -> 2
+                own == uk.co.tsasystems.tvhub.media.UrlPlayer.State.PAUSED -> 3
+                !DeviceState.screenOn.value -> 5
+                np.state == uk.co.tsasystems.tvhub.media.NowPlaying.State.PLAYING -> 2
+                np.state == uk.co.tsasystems.tvhub.media.NowPlaying.State.PAUSED -> 3
+                else -> 1
+            }
+            val am = context.getSystemService(android.media.AudioManager::class.java)
+            send(
+                MEDIA_PLAYER_STATE,
+                ProtoWriter().fixed32(1, kMedia).enumValue(2, mpState)
+                    .float(3, (DeviceState.volumePercent.value ?: 0) / 100f)
+                    .bool(4, am?.isStreamMute(android.media.AudioManager.STREAM_MUSIC) == true),
+            )
+            send(TEXT_SENSOR_STATE, ProtoWriter().fixed32(1, kMediaTitle).string(2, np.title.take(250)))
+            send(TEXT_SENSOR_STATE, ProtoWriter().fixed32(1, kMediaArtist).string(2, np.artist.take(250)))
+            send(TEXT_SENSOR_STATE, ProtoWriter().fixed32(1, kMediaApp).string(2, np.appLabel.take(250)))
             val missing = uk.co.tsasystems.tvhub.setup.Permissions.all
                 .filter { !runCatching { it.granted(context) }.getOrDefault(false) }
                 .joinToString(", ") { it.title }

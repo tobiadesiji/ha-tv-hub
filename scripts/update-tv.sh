@@ -45,6 +45,7 @@ grant() {
   ash appops set "$PKG" REQUEST_INSTALL_PACKAGES allow || true
   ash pm grant "$PKG" android.permission.POST_NOTIFICATIONS 2>/dev/null || true
   ash pm grant "$PKG" android.permission.RECORD_AUDIO 2>/dev/null || true
+  ash cmd notification allow_listener "$PKG/$PKG.media.MediaListener" 2>/dev/null || true
   ash dumpsys deviceidle whitelist "+$PKG" >/dev/null || true
   local svc="$PKG/$PKG.access.HubAccessibilityService" cur new
   cur="$(ash settings get secure enabled_accessibility_services | tr -d '\r')"

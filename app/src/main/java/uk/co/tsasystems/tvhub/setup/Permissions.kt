@@ -112,6 +112,19 @@ object Permissions {
         )
         add(
             Item(
+                id = "notification_access",
+                title = "Notification access",
+                unlocks = "What's playing (title, artist, app) for Home Assistant's media player, and play/pause/next " +
+                    "sent straight to the playing app. Notifications themselves aren't read.",
+                adb = "adb shell cmd notification allow_listener $PKG/$PKG.media.MediaListener",
+                granted = { c ->
+                    androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(c).contains(c.packageName)
+                },
+                request = { a -> start(a, Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")) },
+            ),
+        )
+        add(
+            Item(
                 id = "microphone",
                 title = "Microphone",
                 unlocks = "Voice: wake words and push-to-talk with Assist.",

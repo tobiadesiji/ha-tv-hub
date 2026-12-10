@@ -90,6 +90,9 @@ async function refreshStatus() {
     [s.permissions.dpad, 'Remote keys', s.permissions.dpad ? 'D-pad and OK work' : 'Needs Android 13 and the accessibility service'],
   ];
   renderHealth($('#health'), health);
+  const m = s.media || {};
+  $('#now-media').textContent = m.state && m.state !== 'idle' && m.title
+    ? ` ${m.state === 'playing' ? 'playing' : 'paused'}: ${m.title}${m.artist ? `, ${m.artist}` : ''}` : '';
   // Without the accessibility service, only media, volume and Home work from here.
   const noA11y = !s.permissions.dpad;
   $('.dpad')?.classList.toggle('off', noA11y);
@@ -559,6 +562,27 @@ async function initDevice() {
       }
       refreshStatus();
     } catch (e) { toast(e.message, true); }
+  });
+
+  const rb = await api('remote');
+  $('#rb-events').checked = rb.events;
+  const chips = $('#rb-capture');
+  chips.innerHTML = '';
+  for (const b of rb.buttons) {
+    const l = document.createElement('label');
+    l.className = 'chip';
+    l.innerHTML = `<input type="checkbox" value="${b}"> ${b.replace(/_/g, ' ')}`;
+    l.querySelector('input').checked = rb.capture.includes(b);
+    chips.append(l);
+  }
+  const rbPoll = setInterval(async () => {
+    if ($('.page.active')?.dataset.page !== 'device') return;
+    try { const r = await api('remote'); $('#rb-last').textContent = r.last || 'none yet'; } catch { /* ignore */ }
+  }, 1500);
+  window.addEventListener('beforeunload', () => clearInterval(rbPoll));
+  $('#rb-save').addEventListener('click', async () => {
+    const capture = $$('#rb-capture input').filter((i) => i.checked).map((i) => i.value);
+    try { await api('remote', { events: $('#rb-events').checked, capture }); toast('Remote buttons saved'); } catch (e) { toast(e.message, true); }
   });
 
   const renderUp = (u) => {

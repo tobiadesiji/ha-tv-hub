@@ -235,3 +235,7 @@ output { color: var(--text); font-weight: 700; }
 .key-box code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
 .key-box[hidden] { display: none; }
 .dpad.off, .keys .off { opacity: .35; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
+.chip { display: inline-flex; gap: 6px; align-items: center; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 14px; cursor: pointer; }
+.chip:has(input:checked) { border-color: var(--amber); }
+.now-media { color: var(--muted); margin-left: 6px; }
