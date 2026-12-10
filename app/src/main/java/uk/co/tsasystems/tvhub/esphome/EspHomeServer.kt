@@ -187,10 +187,12 @@ class EspHomeServer(private val context: Context) {
             setAttribute("project_version", BuildConfig.VERSION_NAME)
         }
         val listener = object : NsdManager.RegistrationListener {
-            override fun onServiceRegistered(serviceInfo: NsdServiceInfo) =
+            override fun onServiceRegistered(serviceInfo: NsdServiceInfo) {
                 Log.i(TAG, "mDNS registered as ${serviceInfo.serviceName}")
-            override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) =
+            }
+            override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
                 Log.w(TAG, "mDNS registration failed: $errorCode")
+            }
             override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) {}
             override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
         }
