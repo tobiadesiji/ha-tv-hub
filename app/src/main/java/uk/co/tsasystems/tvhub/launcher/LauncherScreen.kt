@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -51,6 +53,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import uk.co.tsasystems.tvhub.core.AppCatalog
 import uk.co.tsasystems.tvhub.core.AppEntry
+import uk.co.tsasystems.tvhub.core.HaTile
 import uk.co.tsasystems.tvhub.core.LauncherConfig
 import uk.co.tsasystems.tvhub.core.Prefs
 import uk.co.tsasystems.tvhub.ha.EntityState
@@ -81,6 +84,7 @@ fun LauncherScreen(
     states: Map<String, EntityState>,
     onApp: (AppEntry) -> Unit,
     onTile: (String) -> Unit,
+    onService: ServiceCall,
     onDashboard: (String) -> Unit,
     onSettings: () -> Unit,
     onSystemSettings: () -> Unit,
@@ -89,6 +93,7 @@ fun LauncherScreen(
     val pinned = config.pinnedApps.mapNotNull { p -> visibleApps.firstOrNull { it.packageName == p } }
     val others = visibleApps.filter { it.packageName !in config.pinnedApps }
     val firstFocus = remember { FocusRequester() }
+    var detailTile by remember { mutableStateOf<HaTile?>(null) }
     val focusSection = when {
         pinned.isNotEmpty() -> "pinned"
         config.tiles.isNotEmpty() -> "tiles"
@@ -125,7 +130,7 @@ fun LauncherScreen(
             }
 
             if (config.tiles.isNotEmpty()) item {
-                Section("Home") {
+                Section("Home  ·  hold OK for more controls") {
                     itemsIndexed(config.tiles) { i, tile ->
                         val state = states[tile.entity]
                         TileCard(
@@ -133,6 +138,7 @@ fun LauncherScreen(
                             icon = tile.icon ?: iconFor(tile.entity),
                             state = state,
                             modifier = Modifier.initialFocus("tiles", i),
+                            onLongClick = { detailTile = tile },
                         ) { onTile(tile.entity) }
                     }
                 }
@@ -162,6 +168,18 @@ fun LauncherScreen(
                     }
                 }
             }
+        }
+
+        detailTile?.let { tile ->
+            val state = states[tile.entity]
+            TileDetailDialog(
+                name = tile.name ?: state?.friendlyName ?: tile.entity,
+                icon = tile.icon ?: iconFor(tile.entity),
+                entityId = tile.entity,
+                state = state,
+                onCall = onService,
+                onDismiss = { detailTile = null },
+            )
         }
     }
 }
@@ -282,11 +300,13 @@ private fun TileCard(
     icon: String,
     state: EntityState?,
     modifier: Modifier,
+    onLongClick: () -> Unit,
     onClick: () -> Unit,
 ) {
     val on = state?.isOn == true
     Surface(
         onClick = onClick,
+        onLongClick = onLongClick,
         modifier = modifier.size(width = 196.dp, height = 110.dp),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
         colors = cardColors(on),

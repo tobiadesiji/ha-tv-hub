@@ -11,3 +11,6 @@ build/
 *.aab
 *.jks
 *.keystore
+
+# Shared dev signing key (public on purpose, see README)
+!app/dev-signing.jks

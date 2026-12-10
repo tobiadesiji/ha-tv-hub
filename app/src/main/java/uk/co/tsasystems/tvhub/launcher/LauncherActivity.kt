@@ -93,6 +93,9 @@ class LauncherActivity : ComponentActivity() {
                     states = states,
                     onApp = { AppCatalog.launch(this, it.packageName) },
                     onTile = { entity -> lifecycleScope.launch { HaApi.activate(entity) } },
+                    onService = { domain, service, data ->
+                        lifecycleScope.launch { HaApi.callService(domain, service, data) }
+                    },
                     onDashboard = { path -> WebActivity.open(this, Prefs.haUrl + path) },
                     onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
                     onSystemSettings = {

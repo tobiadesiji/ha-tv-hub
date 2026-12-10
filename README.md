@@ -118,7 +118,9 @@ the app at a file (e.g. `/config/www/tvhub/living_room.json` served as `/local/t
 
 See [`homeassistant/launcher-config.example.json`](homeassistant/launcher-config.example.json):
 
-- `tiles`: HA entities as cards; select toggles lights/switches, runs scripts and scenes, presses buttons
+- `tiles`: HA entities as cards. OK toggles lights/switches, runs scripts and scenes and presses buttons;
+  **holding OK** opens a control panel: brightness, white temperature, colours and effects for lights;
+  target temperature, modes and presets for climate; playback and volume for media players; covers; fans
 - `dashboards`: HA dashboards opened full screen, signed in automatically with the token
 - `pinned_apps` / `hidden_apps`: package names
 - `weather_entity`: shown in the header and on the clock screensaver
@@ -140,8 +142,10 @@ with the screensaver switch.
 ./gradlew assembleRelease   # JDK 17, Android SDK 35
 ```
 
-CI builds an APK on every push. To sign releases with your own key (needed so updates install over
-each other), add these repository secrets: `TVHUB_KEYSTORE_BASE64` (`base64 -w0 release.jks`),
+CI builds an APK on every push and publishes it to the rolling
+[`dev` pre-release](../../releases/tag/dev). Dev builds are signed with `app/dev-signing.jks`, a key that is
+public on purpose so every build installs over the last one. For builds you distribute, use your own key
+by adding these repository secrets: `TVHUB_KEYSTORE_BASE64` (`base64 -w0 release.jks`),
 `TVHUB_KEYSTORE_PASSWORD`, `TVHUB_KEY_ALIAS`, `TVHUB_KEY_PASSWORD`. Tag `v0.1.0` to publish a
 release.
 

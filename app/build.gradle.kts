@@ -21,6 +21,14 @@ android {
     }
 
     signingConfigs {
+        // Fixed key for dev builds so CI builds install over each other. It is public on purpose:
+        // use your own key (TVHUB_KEYSTORE_* secrets) for anything you distribute.
+        create("dev") {
+            storeFile = file("dev-signing.jks")
+            storePassword = "tvhubdev"
+            keyAlias = "tvhub-dev"
+            keyPassword = "tvhubdev"
+        }
         if (keystorePath != null) {
             create("release") {
                 storeFile = file(keystorePath)
@@ -32,12 +40,15 @@ android {
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("dev")
+        }
         release {
             isMinifyEnabled = false
             signingConfig = if (keystorePath != null) {
                 signingConfigs.getByName("release")
             } else {
-                signingConfigs.getByName("debug")
+                signingConfigs.getByName("dev")
             }
         }
     }
