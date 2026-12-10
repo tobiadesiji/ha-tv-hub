@@ -33,6 +33,7 @@ import uk.co.tsasystems.tvhub.core.DeviceState
 import uk.co.tsasystems.tvhub.core.LauncherConfigStore
 import uk.co.tsasystems.tvhub.core.Prefs
 import uk.co.tsasystems.tvhub.ha.HaApi
+import uk.co.tsasystems.tvhub.esphome.EspHomeServer
 import uk.co.tsasystems.tvhub.mqtt.MqttBridge
 import kotlin.math.roundToInt
 
@@ -60,6 +61,7 @@ class HubService : LifecycleService() {
     }
 
     private var bridge: MqttBridge? = null
+    private var esphome: EspHomeServer? = null
     private var pollJob: Job? = null
 
     private val screenReceiver = object : BroadcastReceiver() {
@@ -82,13 +84,17 @@ class HubService : LifecycleService() {
         ContextCompat.registerReceiver(this, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
 
         startBridge()
+        startEspHome()
 
         // Restart the bridge when connection settings change.
         lifecycleScope.launch {
             Prefs.changes
-                .filter { it in setOf(Prefs.MQTT_HOST, Prefs.MQTT_PORT, Prefs.MQTT_USER, Prefs.MQTT_PASS, Prefs.MQTT_TLS, Prefs.NODE_ID, Prefs.DEVICE_NAME, Prefs.HA_URL) }
+                .filter { it in setOf(Prefs.MQTT_HOST, Prefs.MQTT_PORT, Prefs.MQTT_USER, Prefs.MQTT_PASS, Prefs.MQTT_TLS, Prefs.NODE_ID, Prefs.DEVICE_NAME, Prefs.HA_URL, Prefs.INTEGRATION) }
                 .debounce(1500)
-                .collect { restartBridge() }
+                .collect {
+                    restartBridge()
+                    restartEspHome()
+                }
         }
 
         // Publish state changes.
@@ -100,7 +106,10 @@ class HubService : LifecycleService() {
                 DeviceState.volumePercent,
             ) { _, _, _, _ -> Unit }
                 .debounce(300)
-                .collect { bridge?.publishState() }
+                .collect {
+                    bridge?.publishState()
+                    esphome?.pushStates()
+                }
         }
 
         // Launcher config from a URL, refreshed every 15 minutes.
@@ -127,6 +136,8 @@ class HubService : LifecycleService() {
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(screenReceiver) }
+        esphome?.stop()
+        esphome = null
         bridge?.stop()
         bridge = null
         super.onDestroy()
@@ -152,6 +163,16 @@ class HubService : LifecycleService() {
 
     private fun startBridge() {
         bridge = MqttBridge(applicationContext, lifecycleScope).also { it.start() }
+    }
+
+    private fun startEspHome() {
+        if (Prefs.esphomeEnabled) esphome = EspHomeServer(applicationContext).also { it.start() }
+    }
+
+    private fun restartEspHome() {
+        esphome?.stop()
+        esphome = null
+        startEspHome()
     }
 
     private fun restartBridge() {

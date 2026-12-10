@@ -17,6 +17,7 @@ import uk.co.tsasystems.tvhub.core.Prefs
 import uk.co.tsasystems.tvhub.launcher.LauncherActivity
 import uk.co.tsasystems.tvhub.mqtt.MqttBridge
 import uk.co.tsasystems.tvhub.overlay.OverlayManager
+import uk.co.tsasystems.tvhub.remote.RemoteKeys
 import uk.co.tsasystems.tvhub.screensaver.ScreensaverActivity
 import uk.co.tsasystems.tvhub.setup.PairActivity
 import uk.co.tsasystems.tvhub.web.WebActivity
@@ -46,6 +47,7 @@ object CommandRouter {
             "open_url" -> if (p.isNotBlank()) run(context, JSONObject().put("action", "open_url").put("url", p))
             "notify" -> run(context, JSONObject().put("action", "notify").put("message", p))
             "button" -> run(context, JSONObject().put("action", p))
+            "key" -> run(context, JSONObject().put("action", "key").put("key", p))
             else -> Log.w(TAG, "Unknown set topic: $name")
         }
     }
@@ -121,6 +123,19 @@ object CommandRouter {
             "refresh_apps" -> MqttBridge.current?.publishDiscovery()
 
             "pair" -> PairActivity.open(context)
+
+            "key" -> {
+                val keys = cmd.optJSONArray("keys")
+                if (keys != null) {
+                    for (i in 0 until keys.length()) RemoteKeys.send(context, keys.optString(i))
+                } else if (!RemoteKeys.send(context, cmd.optString("key"))) {
+                    Log.w(TAG, "Key not sent: ${cmd.optString("key")}")
+                }
+            }
+
+            "type_text" -> if (!RemoteKeys.typeText(cmd.optString("text"), cmd.optBoolean("append", false))) {
+                Log.w(TAG, "No focused text field to type into")
+            }
 
             else -> Log.w(TAG, "Unknown action: $action")
         }

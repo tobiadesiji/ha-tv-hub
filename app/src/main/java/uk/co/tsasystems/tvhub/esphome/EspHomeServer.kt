@@ -1,0 +1,475 @@
+package uk.co.tsasystems.tvhub.esphome
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import android.os.Build
+import android.util.Log
+import org.json.JSONObject
+import uk.co.tsasystems.tvhub.BuildConfig
+import uk.co.tsasystems.tvhub.commands.CommandRouter
+import uk.co.tsasystems.tvhub.core.AppCatalog
+import uk.co.tsasystems.tvhub.core.DeviceState
+import uk.co.tsasystems.tvhub.core.LauncherConfigStore
+import uk.co.tsasystems.tvhub.core.Prefs
+import uk.co.tsasystems.tvhub.remote.RemoteKeys
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.io.EOFException
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.concurrent.thread
+
+/**
+ * ESPHome native API server (plaintext), so Home Assistant's ESPHome integration discovers the TV
+ * over mDNS and adds it like any ESPHome device: no broker, no custom integration.
+ *
+ * Message ids and field numbers follow esphome/aioesphomeapi api.proto.
+ */
+class EspHomeServer(private val context: Context) {
+
+    companion object {
+        private const val TAG = "EspHomeServer"
+        const val PORT = 6053
+
+        // Reporting API 1.12 keeps Home Assistant on the DeviceInfo-based capability path
+        // (1.15+ would make it ask for a DeviceCapabilities message).
+        private const val API_MAJOR = 1
+        private const val API_MINOR = 12
+        private const val ESPHOME_VERSION = "2026.11.0"
+
+        // Message type ids
+        private const val HELLO_REQ = 1; private const val HELLO_RESP = 2
+        private const val AUTH_REQ = 3
+        private const val DISCONNECT_REQ = 5; private const val DISCONNECT_RESP = 6
+        private const val PING_REQ = 7; private const val PING_RESP = 8
+        private const val DEVICE_INFO_REQ = 9; private const val DEVICE_INFO_RESP = 10
+        private const val LIST_ENTITIES_REQ = 11; private const val LIST_DONE = 19
+        private const val LIST_BINARY_SENSOR = 12; private const val LIST_SWITCH = 17
+        private const val LIST_TEXT_SENSOR = 18; private const val SUBSCRIBE_STATES = 20
+        private const val BINARY_SENSOR_STATE = 21; private const val SWITCH_STATE = 26
+        private const val TEXT_SENSOR_STATE = 27; private const val SWITCH_CMD = 33
+        private const val SUBSCRIBE_HA_SERVICES = 34; private const val HA_ACTION = 35
+        private const val LIST_SERVICES = 41; private const val EXECUTE_SERVICE = 42
+        private const val LIST_NUMBER = 49; private const val NUMBER_STATE = 50; private const val NUMBER_CMD = 51
+        private const val LIST_SELECT = 52; private const val SELECT_STATE = 53; private const val SELECT_CMD = 54
+        private const val LIST_BUTTON = 61; private const val BUTTON_CMD = 62
+        private const val LIST_TEXT = 97; private const val TEXT_STATE = 98; private const val TEXT_CMD = 99
+        private const val LIST_EVENT = 107; private const val EVENT_RESP = 108
+
+        private const val ARG_STRING = 3
+        private const val ARG_INT = 1
+
+        @Volatile
+        var current: EspHomeServer? = null
+            private set
+
+        /** FNV-1a hash, as ESPHome uses for entity keys. Never 0. */
+        fun keyFor(id: String): Int {
+            var h = 0x811C9DC5.toInt()
+            for (b in id.toByteArray()) {
+                h = h xor (b.toInt() and 0xFF)
+                h *= 0x01000193
+            }
+            return if (h == 0) 1 else h
+        }
+    }
+
+    /** ESPHome-style device name (lowercase, hyphens), e.g. "living-room-tv". */
+    val deviceName: String get() = Prefs.nodeId.replace('_', '-').lowercase()
+    private val friendlyName: String get() = Prefs.deviceName.removeSuffix(" TV Hub")
+    private val area: String get() = friendlyName.removeSuffix(" TV").removeSuffix(" Tv").trim()
+
+    private var serverSocket: ServerSocket? = null
+    private val clients = CopyOnWriteArrayList<Client>()
+    private var nsdManager: NsdManager? = null
+    private var nsdListener: NsdManager.RegistrationListener? = null
+
+    // ------------------------------------------------------------------ entity keys
+
+    private val kForeground = keyFor("foreground_app")
+    private val kScreen = keyFor("screen")
+    private val kScreensaver = keyFor("screensaver")
+    private val kVolume = keyFor("volume")
+    private val kLaunchApp = keyFor("launch_app")
+    private val kDashboard = keyFor("dashboard")
+    private val kOpenUrl = keyFor("open_url")
+    private val kEvent = keyFor("notification_action")
+    private val extraButtons = listOf(
+        Triple("reload", "Reload web view", "mdi:refresh"),
+        Triple("close_overlays", "Close pop-ups", "mdi:close-box-multiple"),
+        Triple("pair", "Pair with phone", "mdi:qrcode"),
+    )
+    private val buttonKeys: Map<Int, String> =
+        (RemoteKeys.KEYS.map { "remote_${it.first}" } + extraButtons.map { it.first }).associateBy { keyFor(it) }
+
+    private data class Service(val name: String, val args: List<Pair<String, Int>>)
+
+    private val services = listOf(
+        Service("send_key", listOf("key" to ARG_STRING)),
+        Service("type_text", listOf("text" to ARG_STRING)),
+        Service("launch_app", listOf("app" to ARG_STRING)),
+        Service("open_url", listOf("url" to ARG_STRING)),
+        Service("open_dashboard", listOf("path" to ARG_STRING)),
+        Service("notify", listOf("title" to ARG_STRING, "message" to ARG_STRING, "duration" to ARG_INT)),
+        Service("show_camera", listOf("stream" to ARG_STRING, "title" to ARG_STRING, "duration" to ARG_INT)),
+        Service("command", listOf("json" to ARG_STRING)),
+    )
+    private val serviceByKey = services.associateBy { keyFor("service_${it.name}") }
+
+    // ------------------------------------------------------------------ lifecycle
+
+    fun start() {
+        current = this
+        thread(name = "esphome-accept", isDaemon = true) {
+            try {
+                val ss = ServerSocket()
+                ss.reuseAddress = true
+                ss.bind(java.net.InetSocketAddress(PORT))
+                serverSocket = ss
+                Log.i(TAG, "Listening on $PORT as $deviceName")
+                while (!ss.isClosed) {
+                    val s = ss.accept()
+                    s.tcpNoDelay = true
+                    s.soTimeout = 120_000
+                    Client(s).also { clients += it }.start()
+                }
+            } catch (e: Exception) {
+                if (serverSocket?.isClosed != true) Log.w(TAG, "Server stopped: ${e.message}")
+            }
+        }
+        registerMdns()
+    }
+
+    fun stop() {
+        if (current === this) current = null
+        unregisterMdns()
+        runCatching { serverSocket?.close() }
+        clients.forEach { it.close() }
+        clients.clear()
+    }
+
+    private fun stableMac(): String {
+        var mac = Prefs.getRaw("esphome_mac")
+        if (mac.isBlank()) {
+            val bytes = ByteArray(6).also { java.security.SecureRandom().nextBytes(it) }
+            bytes[0] = ((bytes[0].toInt() and 0xFC) or 0x02).toByte() // locally administered, unicast
+            mac = bytes.joinToString(":") { "%02X".format(it) }
+            Prefs.setInternal("esphome_mac", mac)
+        }
+        return mac
+    }
+
+    private fun networkType(): String {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return "wifi"
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return "wifi"
+        return if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) "ethernet" else "wifi"
+    }
+
+    private fun registerMdns() {
+        val nsd = context.getSystemService(NsdManager::class.java) ?: return
+        val info = NsdServiceInfo().apply {
+            serviceName = deviceName
+            serviceType = "_esphomelib._tcp"
+            port = PORT
+            setAttribute("mac", stableMac().replace(":", "").lowercase())
+            setAttribute("version", ESPHOME_VERSION)
+            setAttribute("friendly_name", friendlyName)
+            setAttribute("platform", "ANDROID")
+            setAttribute("board", Build.MODEL)
+            setAttribute("network", networkType())
+            setAttribute("project_name", "tsasystems.ha_tv_hub")
+            setAttribute("project_version", BuildConfig.VERSION_NAME)
+        }
+        val listener = object : NsdManager.RegistrationListener {
+            override fun onServiceRegistered(serviceInfo: NsdServiceInfo) =
+                Log.i(TAG, "mDNS registered as ${serviceInfo.serviceName}")
+            override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) =
+                Log.w(TAG, "mDNS registration failed: $errorCode")
+            override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) {}
+            override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
+        }
+        try {
+            nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
+            nsdManager = nsd
+            nsdListener = listener
+        } catch (e: Exception) {
+            Log.w(TAG, "mDNS registration error", e)
+        }
+    }
+
+    private fun unregisterMdns() {
+        val l = nsdListener ?: return
+        runCatching { nsdManager?.unregisterService(l) }
+        nsdListener = null
+    }
+
+    // ------------------------------------------------------------------ state
+
+    /** Sends current states to every subscribed connection. */
+    fun pushStates() {
+        for (c in clients) if (c.subscribedStates) c.sendStates()
+    }
+
+    /** Fires the event entity and an `esphome.tvhub_notification_action` HA event with the details. */
+    fun fireEvent(type: String, data: JSONObject) {
+        for (c in clients) {
+            if (c.subscribedStates) c.send(EVENT_RESP, ProtoWriter().fixed32(1, kEvent).string(2, type))
+            if (c.subscribedServices) {
+                val w = ProtoWriter()
+                    .string(1, "esphome.tvhub_notification_action")
+                    .bool(5, true)
+                val all = JSONObject(data.toString()).put("event_type", type).put("tv", deviceName)
+                for (k in all.keys()) {
+                    w.message(2, ProtoWriter().string(1, k).string(2, all.opt(k)?.takeIf { it != JSONObject.NULL }?.toString() ?: ""))
+                }
+                c.send(HA_ACTION, w)
+            }
+        }
+    }
+
+    private fun appLabels(): List<String> = AppCatalog.list(context).map { it.label }.distinct()
+
+    private fun dashboardNames(): List<String> =
+        LauncherConfigStore.config.value.dashboards.map { it.name }.ifEmpty { listOf("Home Assistant") }
+
+    // ------------------------------------------------------------------ connection
+
+    private inner class Client(private val socket: Socket) : Thread("esphome-client") {
+        private val input: InputStream = BufferedInputStream(socket.getInputStream())
+        private val output: OutputStream = socket.getOutputStream()
+        @Volatile var subscribedStates = false
+        @Volatile var subscribedServices = false
+
+        init { isDaemon = true }
+
+        override fun run() {
+            try {
+                while (!socket.isClosed) {
+                    val preamble = input.read()
+                    if (preamble < 0) throw EOFException()
+                    if (preamble != 0) {
+                        Log.w(TAG, "Client wants encryption (preamble $preamble); plaintext only")
+                        break
+                    }
+                    val len = readVarint()
+                    val type = readVarint()
+                    val payload = ByteArray(len)
+                    var read = 0
+                    while (read < len) {
+                        val n = input.read(payload, read, len - read)
+                        if (n < 0) throw EOFException()
+                        read += n
+                    }
+                    handle(type, ProtoReader(payload))
+                }
+            } catch (e: EOFException) {
+                // client went away
+            } catch (e: Exception) {
+                Log.w(TAG, "Connection error: ${e.message}")
+            } finally {
+                close()
+            }
+        }
+
+        private fun readVarint(): Int {
+            var result = 0
+            var shift = 0
+            while (true) {
+                val b = input.read()
+                if (b < 0) throw EOFException()
+                result = result or ((b and 0x7F) shl shift)
+                if ((b and 0x80) == 0) return result
+                shift += 7
+                if (shift > 28) throw IllegalStateException("varint too long")
+            }
+        }
+
+        fun close() {
+            runCatching { socket.close() }
+            clients.remove(this)
+        }
+
+        fun send(type: Int, w: ProtoWriter) = send(type, w.toByteArray())
+
+        @Synchronized
+        fun send(type: Int, payload: ByteArray) {
+            val frame = ByteArrayOutputStream(payload.size + 8)
+            frame.write(0)
+            writeVarint(frame, payload.size)
+            writeVarint(frame, type)
+            frame.write(payload)
+            try {
+                output.write(frame.toByteArray())
+                output.flush()
+            } catch (e: Exception) {
+                close()
+            }
+        }
+
+        private fun writeVarint(out: ByteArrayOutputStream, value: Int) {
+            var v = value
+            while (true) {
+                if ((v and 0x7F.inv()) == 0) {
+                    out.write(v)
+                    return
+                }
+                out.write((v and 0x7F) or 0x80)
+                v = v ushr 7
+            }
+        }
+
+        private fun handle(type: Int, msg: ProtoReader) {
+            when (type) {
+                HELLO_REQ -> send(
+                    HELLO_RESP,
+                    ProtoWriter()
+                        .uint32(1, API_MAJOR)
+                        .uint32(2, API_MINOR)
+                        .string(3, "HA TV Hub ${BuildConfig.VERSION_NAME} (Android)")
+                        .string(4, deviceName),
+                )
+                AUTH_REQ -> Unit // no password: never answer (the client doesn't wait for it)
+                PING_REQ -> send(PING_RESP, ByteArray(0))
+                DISCONNECT_REQ -> {
+                    send(DISCONNECT_RESP, ByteArray(0))
+                    close()
+                }
+                DEVICE_INFO_REQ -> send(DEVICE_INFO_RESP, deviceInfo())
+                LIST_ENTITIES_REQ -> listEntities()
+                SUBSCRIBE_STATES -> {
+                    subscribedStates = true
+                    sendStates()
+                }
+                SUBSCRIBE_HA_SERVICES -> subscribedServices = true
+                SWITCH_CMD -> if (msg.fixed32(1) == kScreensaver) {
+                    CommandRouter.handleSet(context, "screensaver", if (msg.bool(2)) "ON" else "OFF")
+                }
+                NUMBER_CMD -> if (msg.fixed32(1) == kVolume) {
+                    CommandRouter.handleSet(context, "volume", msg.float(2).toString())
+                }
+                SELECT_CMD -> when (msg.fixed32(1)) {
+                    kLaunchApp -> CommandRouter.handleSet(context, "launch_app", msg.string(2))
+                    kDashboard -> CommandRouter.handleSet(context, "dashboard", msg.string(2))
+                }
+                TEXT_CMD -> if (msg.fixed32(1) == kOpenUrl) {
+                    CommandRouter.handleSet(context, "open_url", msg.string(2))
+                }
+                BUTTON_CMD -> buttonKeys[msg.fixed32(1)]?.let { id ->
+                    if (id.startsWith("remote_")) {
+                        CommandRouter.run(context, JSONObject().put("action", "key").put("key", id.removePrefix("remote_")))
+                    } else {
+                        CommandRouter.run(context, JSONObject().put("action", id))
+                    }
+                }
+                EXECUTE_SERVICE -> executeService(msg)
+                else -> Unit // logs, HA states, time, etc.: not used
+            }
+        }
+
+        private fun deviceInfo() = ProtoWriter()
+            .string(2, deviceName)
+            .string(3, stableMac())
+            .string(4, ESPHOME_VERSION)
+            .string(5, BuildConfig.VERSION_NAME)
+            .string(6, Build.MODEL)
+            .string(8, "tsasystems.ha_tv_hub")
+            .string(9, BuildConfig.VERSION_NAME)
+            .string(12, Build.MANUFACTURER)
+            .string(13, friendlyName)
+            .string(16, area)
+
+        private fun listEntities() {
+            fun base(objectId: String, name: String, icon: String) = ProtoWriter()
+                .string(1, objectId)
+                .fixed32(2, keyFor(objectId))
+                .string(3, name)
+
+            send(LIST_TEXT_SENSOR, base("foreground_app", "Foreground app", "").string(5, "mdi:application"))
+            send(LIST_BINARY_SENSOR, base("screen", "Screen", "").string(5, "power"))
+            send(LIST_SWITCH, base("screensaver", "Screensaver", "").string(5, "mdi:fireplace"))
+            send(
+                LIST_NUMBER,
+                base("volume", "Volume", "")
+                    .string(5, "mdi:volume-high")
+                    .float(6, 0f).float(7, 100f).float(8, 1f)
+                    .string(11, "%")
+                    .enumValue(12, 2),
+            )
+            send(LIST_SELECT, base("launch_app", "Launch app", "").string(5, "mdi:apps").strings(6, appLabels()))
+            send(LIST_SELECT, base("dashboard", "Dashboard", "").string(5, "mdi:view-dashboard").strings(6, dashboardNames()))
+            send(LIST_TEXT, base("open_url", "Open URL", "").string(5, "mdi:web").uint32(9, 255))
+            send(
+                LIST_EVENT,
+                base("notification_action", "Notification action", "")
+                    .string(5, "mdi:gesture-tap-button")
+                    .strings(9, listOf("action", "dismissed")),
+            )
+            for ((id, name, icon) in RemoteKeys.KEYS) {
+                send(LIST_BUTTON, base("remote_$id", name, "").string(5, icon))
+            }
+            for ((id, name, icon) in extraButtons) {
+                send(LIST_BUTTON, base(id, name, "").string(5, icon))
+            }
+            for (s in services) {
+                val w = ProtoWriter().string(1, s.name).fixed32(2, keyFor("service_${s.name}"))
+                for ((argName, argType) in s.args) {
+                    w.message(3, ProtoWriter().string(1, argName).enumValue(2, argType))
+                }
+                send(LIST_SERVICES, w)
+            }
+            send(LIST_DONE, ByteArray(0))
+        }
+
+        fun sendStates() {
+            val pkg = DeviceState.foregroundPackage.value
+            val label = AppCatalog.labelFor(context, pkg) ?: "Unknown"
+            send(TEXT_SENSOR_STATE, ProtoWriter().fixed32(1, kForeground).string(2, label))
+            send(BINARY_SENSOR_STATE, ProtoWriter().fixed32(1, kScreen).bool(2, DeviceState.screenOn.value))
+            send(SWITCH_STATE, ProtoWriter().fixed32(1, kScreensaver).bool(2, DeviceState.screensaverActive.value))
+            val vol = DeviceState.volumePercent.value
+            send(
+                NUMBER_STATE,
+                if (vol != null) ProtoWriter().fixed32(1, kVolume).float(2, vol.toFloat())
+                else ProtoWriter().fixed32(1, kVolume).bool(3, true),
+            )
+            val labels = appLabels()
+            send(
+                SELECT_STATE,
+                if (label in labels) ProtoWriter().fixed32(1, kLaunchApp).string(2, label)
+                else ProtoWriter().fixed32(1, kLaunchApp).bool(3, true),
+            )
+            send(SELECT_STATE, ProtoWriter().fixed32(1, kDashboard).bool(3, true))
+            send(TEXT_STATE, ProtoWriter().fixed32(1, kOpenUrl).bool(3, true))
+        }
+
+        private fun executeService(msg: ProtoReader) {
+            val service = serviceByKey[msg.fixed32(1)] ?: return
+            val args = msg.messages(2)
+            fun str(i: Int) = args.getOrNull(i)?.string(4) ?: ""
+            fun int(i: Int): Int = args.getOrNull(i)?.let { a ->
+                if (a.fields.containsKey(5)) a.sint32(5) else a.varint(2).toInt()
+            } ?: 0
+
+            val cmd = when (service.name) {
+                "send_key" -> JSONObject().put("action", "key").put("key", str(0))
+                "type_text" -> JSONObject().put("action", "type_text").put("text", str(0))
+                "launch_app" -> JSONObject().put("action", "launch_app").put("app", str(0))
+                "open_url" -> JSONObject().put("action", "open_url").put("url", str(0))
+                "open_dashboard" -> JSONObject().put("action", "open_dashboard").put("path", str(0))
+                "notify" -> JSONObject().put("action", "notify").put("title", str(0)).put("message", str(1))
+                    .put("duration", int(2).takeIf { it > 0 } ?: 8)
+                "show_camera" -> JSONObject().put("action", "camera").put("stream", str(0)).put("title", str(1))
+                    .put("duration", int(2).takeIf { it > 0 } ?: 60)
+                "command" -> runCatching { JSONObject(str(0)) }.getOrNull()
+                else -> null
+            } ?: return
+            CommandRouter.run(context, cmd)
+        }
+    }
+}

@@ -48,6 +48,7 @@ class SettingsActivity : Activity() {
         Field(Prefs.SCREENSAVER_URL, "Screensaver URL or dashboard path", "https://... or /lovelace/xmas"),
         Field(Prefs.WEATHER_ENTITY, "Weather entity", "weather.home"),
         Field(Prefs.HOME_OVERRIDE, "Catch the Home button (true/false)", "true"),
+        Field(Prefs.INTEGRATION, "Home Assistant link (esphome / mqtt / both)", "esphome"),
     )
 
     private val inputs = mutableMapOf<String, EditText>()
@@ -136,6 +137,7 @@ class SettingsActivity : Activity() {
         Prefs.MQTT_PORT -> Prefs.mqttPort.toString()
         Prefs.HOME_OVERRIDE -> Prefs.homeOverride.toString()
         Prefs.SCREENSAVER_MODE -> Prefs.screensaverMode
+        Prefs.INTEGRATION -> Prefs.integration
         else -> Prefs.getRaw(key)
     }
 
@@ -160,6 +162,7 @@ class SettingsActivity : Activity() {
         fun mark(ok: Boolean) = if (ok) "✓" else "✗"
         status.text = listOf(
             "${mark(Prefs.haConfigured)} Home Assistant",
+            "${mark(Prefs.esphomeEnabled)} ESPHome (port 6053)",
             "${mark(DeviceState.mqttConnected.value)} MQTT (tvhub/${Prefs.nodeId})",
             "${mark(DeviceState.accessibilityActive.value)} Accessibility service",
             "${mark(Settings.canDrawOverlays(this))} Overlay permission",

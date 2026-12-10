@@ -9,7 +9,34 @@ Think of it as Kiosk Satellite for the TV in the corner: built for a remote, not
 
 ## What you get in Home Assistant
 
-Each TV appears under **Settings → Devices & services → MQTT** as its own device:
+Each TV appears in Home Assistant as its own device, in one of two ways (setting `integration`):
+
+- **ESPHome (default, recommended):** the app speaks the ESPHome native API on port 6053 and announces
+  itself over mDNS, so Home Assistant's built-in ESPHome integration discovers it under
+  **Settings → Devices & services → Discovered**. No broker, no login.
+- **MQTT:** MQTT discovery through your broker (`integration: mqtt`, or `both`).
+
+ESPHome adds **remote-control buttons** (D-pad, OK, back, home, play/pause, next/previous, rewind,
+fast forward, volume, mute) and these actions for automations and scripts:
+
+| Action | Fields |
+|---|---|
+| `esphome.<tv>_send_key` | `key`: up, down, left, right, select, back, home, play_pause, next, previous, rewind, fast_forward, volume_up, volume_down, mute, settings |
+| `esphome.<tv>_type_text` | `text`: typed into the focused text field (search boxes) |
+| `esphome.<tv>_launch_app` | `app`: label or package name |
+| `esphome.<tv>_open_url` / `_open_dashboard` | `url` / `path` |
+| `esphome.<tv>_notify` | `title`, `message`, `duration` |
+| `esphome.<tv>_show_camera` | `stream`, `title`, `duration` |
+| `esphome.<tv>_command` | `json`: any JSON command below |
+
+Pop-up button presses also fire a Home Assistant event, `esphome.tvhub_notification_action`, with
+`event_type`, `action`, `tag` and `tv` (allow the device to perform Home Assistant actions in the
+ESPHome device options for this).
+
+D-pad keys use the accessibility service's global actions (Android 13+); media keys go to the active
+media session; volume follows HDMI-CEC where the device supports it. No ADB needed.
+
+With MQTT the entities are:
 
 | Entity | What it does |
 |---|---|
@@ -108,6 +135,8 @@ Publish to `tvhub/<tv>/cmd`:
 | `launcher_config` | `config` (layout object, see below) |
 | `refresh_apps` | Re-sends the app list to HA |
 | `pair` | Opens the phone pairing screen (new token / MQTT login) |
+| `key` | `key` (one key) or `keys` (list), see the ESPHome table above |
+| `type_text` | `text`, `append` |
 
 A pop-up button can carry its own `command`, run on the TV when pressed, e.g. a "Show camera" button
 that opens the camera without a round trip through HA.

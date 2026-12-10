@@ -35,7 +35,7 @@ import org.json.JSONObject
 import uk.co.tsasystems.tvhub.access.HubAccessibilityService
 import uk.co.tsasystems.tvhub.core.Prefs
 import uk.co.tsasystems.tvhub.ha.HaApi
-import uk.co.tsasystems.tvhub.mqtt.MqttBridge
+import uk.co.tsasystems.tvhub.core.HubEvents
 import kotlin.concurrent.thread
 
 /**
@@ -154,7 +154,7 @@ object OverlayManager {
                     text = a.optString("title", id)
                     isAllCaps = false
                     setOnClickListener {
-                        MqttBridge.current?.publishEvent(
+                        HubEvents.emit(
                             "action",
                             JSONObject().put("action", id).put("tag", tag ?: JSONObject.NULL),
                         )
@@ -212,7 +212,7 @@ object OverlayManager {
 
     private fun dismissNotification(reason: String) {
         if (notification == null) return
-        MqttBridge.current?.publishEvent(
+        HubEvents.emit(
             "dismissed",
             JSONObject().put("reason", reason).put("tag", notificationId ?: JSONObject.NULL),
         )

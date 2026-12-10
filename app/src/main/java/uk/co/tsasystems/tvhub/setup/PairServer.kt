@@ -65,6 +65,7 @@ class PairServer(port: Int, private val selfBase: String, private val code: Stri
             "/start" -> start(p)
             "/callback" -> callback(p)
             "/mqtt" -> mqtt(p)
+            "/esphome" -> esphome()
             else -> NanoHTTPD.newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "Not found")
         }
     }
@@ -85,7 +86,7 @@ class PairServer(port: Int, private val selfBase: String, private val code: Stri
               <input name="ha_url" value="${esc(Prefs.haUrl.ifBlank { "http://homeassistant.local:8123" })}" inputmode="url" autocapitalize="off">
               <button type="submit">Sign in with Home Assistant</button>
             </form>
-            ${if (signedIn) "<p class=\"muted\">This TV already has a token. <a href=\"/callback?state=$code&amp;skip=1\">Skip to MQTT login</a></p>" else ""}
+            ${if (signedIn) "<p class=\"muted\">This TV already has a token. <a href=\"/callback?state=$code&amp;skip=1\">Skip to the integration choice</a></p>" else ""}
             """.trimIndent(),
         )
     }
@@ -115,13 +116,28 @@ class PairServer(port: Int, private val selfBase: String, private val code: Stri
             PairingState.status.value = "Creating this TV's access token…"
             val token = createToken(authCode)
             Prefs.haToken = token
-            PairingState.status.value = "Signed in to Home Assistant ✓  Now the MQTT login on your phone"
+            PairingState.status.value = "Signed in to Home Assistant ✓  Finish on your phone"
+        }
+        if (p["skip"] != "1" || p["mqtt"] != "1") {
+            return page(
+                "Signed in ✓",
+                """
+                <p>Last step: how should the TV appear in Home Assistant?</p>
+                <form method="post" action="/esphome">
+                  <input type="hidden" name="code" value="$code">
+                  <button type="submit">Use the ESPHome integration (recommended)</button>
+                </form>
+                <p class="muted">No broker or login needed. Home Assistant finds the TV by itself:
+                   accept it under Settings &rarr; Devices &amp; services &rarr; Discovered.</p>
+                <p><a href="/callback?state=$code&amp;skip=1&amp;mqtt=1">Use MQTT instead</a></p>
+                """.trimIndent(),
+            )
         }
         return page(
-            "Signed in ✓",
+            "MQTT login",
             """
-            <p>Last step: the MQTT login the TV uses to appear in Home Assistant
-               (any Home Assistant user works with the Mosquitto broker app).</p>
+            <p>The MQTT login the TV uses to appear in Home Assistant
+               (any Home Assistant user works with the Mosquitto broker app).
             <form method="post" action="/mqtt">
               <input type="hidden" name="code" value="$code">
               <label>MQTT broker host (blank = same as Home Assistant)</label>
@@ -138,7 +154,20 @@ class PairServer(port: Int, private val selfBase: String, private val code: Stri
         )
     }
 
+    private fun esphome(): Response {
+        Prefs.integration = "esphome"
+        PairingState.status.value = "All set ✓  Add the TV in Home Assistant: Devices & services → Discovered"
+        PairingState.done.value = true
+        return page(
+            "All set ✓",
+            "<p>In Home Assistant open <b>Settings &rarr; Devices &amp; services</b>. Under <b>Discovered</b> you'll see " +
+                "<b>${esc(Prefs.deviceName.removeSuffix(" TV Hub"))}</b> (ESPHome). Choose <b>Add</b>.</p>" +
+                "<p class=\"muted\">You can close this page.</p>",
+        )
+    }
+
     private fun mqtt(p: Map<String, String>): Response {
+        if (Prefs.integration == "esphome") Prefs.integration = "mqtt"
         Prefs.setRaw(Prefs.MQTT_HOST, p["mqtt_host"] ?: "")
         Prefs.setRaw(Prefs.MQTT_PORT, (p["mqtt_port"] ?: "").ifBlank { "1883" })
         Prefs.setRaw(Prefs.MQTT_USER, p["mqtt_user"] ?: "")
@@ -158,7 +187,7 @@ class PairServer(port: Int, private val selfBase: String, private val code: Stri
             page(
                 "MQTT didn't connect",
                 "<p>Home Assistant sign-in worked, but the MQTT broker refused the login or couldn't be reached.</p>" +
-                    "<p><a href=\"/callback?state=$code&amp;skip=1\">Try the MQTT login again</a></p>",
+                    "<p><a href=\"/callback?state=$code&amp;skip=1&amp;mqtt=1\">Try the MQTT login again</a></p>",
             )
         }
     }

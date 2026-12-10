@@ -39,11 +39,15 @@ class MqttBridge(
     private var client: MqttAsyncClient? = null
     private var lastState: String? = null
 
+    /** When MQTT is turned off but a login exists, connect once to remove the MQTT entities. */
+    private var cleanupOnly = false
+
     fun start() {
-        if (!Prefs.mqttConfigured) {
-            Log.i(TAG, "MQTT not configured yet")
+        if (!Prefs.mqttConfigured || Prefs.mqttUser.isBlank() && Prefs.integration == "esphome") {
+            Log.i(TAG, "MQTT not in use")
             return
         }
+        cleanupOnly = !Prefs.mqttEnabled
         current = this
         scope.launch(Dispatchers.IO) { connect() }
     }
@@ -122,8 +126,20 @@ class MqttBridge(
 
     override fun connectComplete(reconnect: Boolean, serverURI: String?) {
         Log.i(TAG, "Connected to $serverURI (reconnect=$reconnect)")
-        DeviceState.mqttConnected.value = true
         val c = client ?: return
+        if (cleanupOnly) {
+            // MQTT was switched off: remove the retained discovery so HA drops the MQTT entities.
+            scope.launch(Dispatchers.IO) {
+                for (m in Discovery(base).messages(emptyList(), emptyList())) publish(m.topic, "", retain = true)
+                publish("$base/state", "", retain = true)
+                publish("$base/availability", "offline", retain = true)
+                Log.i(TAG, "Removed MQTT entities (integration = ${Prefs.integration})")
+                kotlinx.coroutines.delay(1500)
+                runCatching { c.disconnect() }
+            }
+            return
+        }
+        DeviceState.mqttConnected.value = true
         try {
             c.subscribe(
                 arrayOf("$base/cmd", "$base/set/+", "$base/launcher/config", "homeassistant/status"),

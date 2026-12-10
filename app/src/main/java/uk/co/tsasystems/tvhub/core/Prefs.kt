@@ -30,12 +30,13 @@ object Prefs {
     const val WEATHER_ENTITY = "weather_entity"
     const val HOME_OVERRIDE = "home_override"
     const val LAUNCHER_CONFIG_JSON = "launcher_config_json"
+    const val INTEGRATION = "integration"
 
     /** Keys that can be provisioned/edited (string form). */
     val EDITABLE_KEYS = listOf(
         HA_URL, HA_TOKEN, MQTT_HOST, MQTT_PORT, MQTT_USER, MQTT_PASS, MQTT_TLS,
         DEVICE_NAME, NODE_ID, CAMERA_URL_TEMPLATE, LAUNCHER_CONFIG_URL,
-        SCREENSAVER_MODE, SCREENSAVER_URL, WEATHER_ENTITY, HOME_OVERRIDE,
+        SCREENSAVER_MODE, SCREENSAVER_URL, WEATHER_ENTITY, HOME_OVERRIDE, INTEGRATION,
     )
 
     private lateinit var sp: SharedPreferences
@@ -133,6 +134,22 @@ object Prefs {
 
     fun getRaw(key: String): String = str(key)
 
+    /** For values the app manages itself (not user settings): no change event. */
+    fun setInternal(key: String, value: String) {
+        sp.edit().putString(key, value).apply()
+    }
+
+    /**
+     * How the TV shows up in Home Assistant: "esphome" (ESPHome integration, no broker),
+     * "mqtt" (MQTT discovery) or "both". Default: ESPHome, plus MQTT if an MQTT login was set.
+     */
+    var integration: String
+        get() = str(INTEGRATION).trim().lowercase().ifBlank { if (mqttUser.isBlank()) "esphome" else "both" }
+        set(v) = put(INTEGRATION, v.trim().lowercase())
+
+    val esphomeEnabled: Boolean get() = integration in setOf("esphome", "both")
+    val mqttEnabled: Boolean get() = integration in setOf("mqtt", "both")
+
     /** Sets a value by key, as given by ADB provisioning or the settings screen. */
     fun setRaw(key: String, value: String) {
         when (key) {
@@ -140,6 +157,7 @@ object Prefs {
             HA_TOKEN -> haToken = value
             NODE_ID -> nodeId = value
             SCREENSAVER_MODE -> screensaverMode = value
+            INTEGRATION -> integration = value
             in EDITABLE_KEYS -> put(key, value.trim())
         }
     }
