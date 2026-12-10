@@ -90,12 +90,7 @@ async function refreshStatus() {
     [s.permissions.dpad, 'Remote keys', s.permissions.dpad ? 'D-pad and OK work' : 'Needs Android 13 and the accessibility service'],
   ];
   renderHealth($('#health'), health);
-  renderHealth($('#perms'), [
-    [s.permissions.accessibility, 'Accessibility service', 'Home button, foreground app, pop-ups, remote keys'],
-    [s.permissions.overlay, 'Display over other apps', 'Fallback for pop-ups'],
-    [s.permissions.usage_access, 'Usage access', 'Fallback for the foreground app'],
-    [s.permissions.screenshots, 'Screen capture', 'Live view on this page (Android 11+)'],
-  ]);
+  renderHealth($('#perms'), (s.permission_list || []).map((p) => [p.granted, p.title, p.granted ? p.unlocks : `${p.unlocks} To turn it on: open setup on the TV, or run ${p.adb}`]));
   $('#device-line').textContent = `${s.device.model}, Android ${s.device.android}, app ${s.device.app_version}, ${s.device.ip || 'no network'}`;
   $('#token-line').textContent = s.ha.token
     ? 'This TV has its own Home Assistant token. Revoke it any time in your HA profile under Security.'

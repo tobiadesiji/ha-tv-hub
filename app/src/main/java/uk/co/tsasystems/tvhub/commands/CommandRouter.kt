@@ -123,6 +123,7 @@ object CommandRouter {
             "refresh_apps" -> MqttBridge.current?.publishDiscovery()
 
             "pair" -> PairActivity.open(context)
+            "setup" -> uk.co.tsasystems.tvhub.setup.SetupActivity.open(context)
 
             "voice_talk" -> uk.co.tsasystems.tvhub.voice.VoiceAssistant.startListening(null)
             "voice_stop" -> uk.co.tsasystems.tvhub.voice.VoiceAssistant.stop()

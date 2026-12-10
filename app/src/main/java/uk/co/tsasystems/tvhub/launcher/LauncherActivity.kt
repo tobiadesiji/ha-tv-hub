@@ -57,7 +57,11 @@ class LauncherActivity : ComponentActivity() {
         HubService.start(this)
 
         // First run, or the token is missing: show the phone pairing screen.
-        if (savedInstanceState == null && Prefs.haToken.isBlank()) PairActivity.open(this)
+        if (savedInstanceState == null && uk.co.tsasystems.tvhub.setup.SetupActivity.needed()) {
+            // New installs get the setup wizard; TVs that were already signed in skip it.
+            if (Prefs.haToken.isBlank()) uk.co.tsasystems.tvhub.setup.SetupActivity.open(this)
+            else Prefs.setInternal("setup_done", "1")
+        }
 
         // Back on the home screen does nothing.
         onBackPressedDispatcher.addCallback(this) {}

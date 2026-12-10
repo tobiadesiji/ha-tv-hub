@@ -357,6 +357,7 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
                 .put("usage_access", hasUsageAccess())
                 .put("screenshots", HubAccessibilityService.instance != null && Build.VERSION.SDK_INT >= 30)
                 .put("dpad", HubAccessibilityService.instance != null && Build.VERSION.SDK_INT >= 33))
+            .put("permission_list", uk.co.tsasystems.tvhub.setup.Permissions.toJson(context))
             .put("state", JSONObject()
                 .put("foreground_app", pkg ?: JSONObject.NULL)
                 .put("foreground_label", AppCatalog.labelFor(context, pkg) ?: JSONObject.NULL)
