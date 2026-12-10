@@ -58,6 +58,23 @@ jobs:
           name: ha-tv-hub-apk
           path: ha-tv-hub-*.apk
 
+      - name: Publish rolling dev build
+        if: github.ref == 'refs/heads/main'
+        run: cp ha-tv-hub-*.apk ha-tv-hub-dev.apk
+
+      - name: Update the "dev" pre-release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: dev
+          name: Latest dev build
+          prerelease: true
+          make_latest: false
+          body: |
+            Rolling build of the latest commit on main (${{ github.sha }}).
+            Direct download: https://github.com/${{ github.repository }}/releases/download/dev/ha-tv-hub-dev.apk
+          files: ha-tv-hub-dev.apk
+
       - name: Publish GitHub release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
