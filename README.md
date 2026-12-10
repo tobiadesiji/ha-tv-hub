@@ -137,6 +137,7 @@ Publish to `tvhub/<tv>/cmd`:
 | `pair` | Opens the phone pairing screen (new token / MQTT login) |
 | `key` | `key` (one key) or `keys` (list), see the ESPHome table above |
 | `type_text` | `text`, `append` |
+| `config` | Non-secret settings: `integration`, `device_name`, `screensaver_mode`, `screensaver_url`, `weather_entity`, `home_override`, `camera_url_template`, `launcher_config_url` |
 
 A pop-up button can carry its own `command`, run on the TV when pressed, e.g. a "Show camera" button
 that opens the camera without a round trip through HA.

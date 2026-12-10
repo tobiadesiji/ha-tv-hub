@@ -124,6 +124,15 @@ object CommandRouter {
 
             "pair" -> PairActivity.open(context)
 
+            // Change non-secret settings remotely, e.g. {"action":"config","integration":"esphome"}.
+            "config" -> {
+                val allowed = setOf(
+                    Prefs.INTEGRATION, Prefs.DEVICE_NAME, Prefs.SCREENSAVER_MODE, Prefs.SCREENSAVER_URL,
+                    Prefs.WEATHER_ENTITY, Prefs.HOME_OVERRIDE, Prefs.CAMERA_URL_TEMPLATE, Prefs.LAUNCHER_CONFIG_URL,
+                )
+                for (k in cmd.keys()) if (k in allowed) Prefs.setRaw(k, cmd.optString(k))
+            }
+
             "key" -> {
                 val keys = cmd.optJSONArray("keys")
                 if (keys != null) {
