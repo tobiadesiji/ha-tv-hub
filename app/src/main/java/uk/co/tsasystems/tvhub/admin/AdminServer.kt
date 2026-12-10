@@ -166,6 +166,16 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
                 if (body.has("chime")) Prefs.voiceChime = body.optBoolean("chime")
                 json(voiceStatus())
             }
+            Method.GET to "encryption" -> json(
+                JSONObject().put("enabled", uk.co.tsasystems.tvhub.esphome.EncryptionKey.get() != null)
+                    .put("key", if (q["reveal"] == "1") uk.co.tsasystems.tvhub.esphome.EncryptionKey.base64() else ""),
+            )
+            Method.POST to "encryption" -> {
+                require(body.optString("action") == "generate") { "Unknown action" }
+                val key = uk.co.tsasystems.tvhub.esphome.EncryptionKey.generate()
+                uk.co.tsasystems.tvhub.esphome.EspHomeServer.current?.restartConnections()
+                json(JSONObject().put("enabled", true).put("key", key))
+            }
             Method.GET to "voice/assist" -> json(uk.co.tsasystems.tvhub.voice.AssistSettings.load())
             Method.POST to "voice/assist" -> json(uk.co.tsasystems.tvhub.voice.AssistSettings.save(body))
             Method.POST to "voice/talk" -> {

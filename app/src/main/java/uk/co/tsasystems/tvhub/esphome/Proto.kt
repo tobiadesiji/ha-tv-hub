@@ -114,6 +114,7 @@ class ProtoReader(private val data: ByteArray) {
     fun varint(field: Int): Long = (fields[field]?.firstOrNull() as? Long) ?: 0L
     fun bool(field: Int): Boolean = varint(field) != 0L
     fun string(field: Int): String = (fields[field]?.firstOrNull() as? ByteArray)?.toString(Charsets.UTF_8) ?: ""
+    fun bytes(field: Int): ByteArray = (fields[field]?.firstOrNull() as? ByteArray) ?: ByteArray(0)
     fun messages(field: Int): List<ProtoReader> = fields[field].orEmpty().mapNotNull { (it as? ByteArray)?.let(::ProtoReader) }
 
     /** sint32 (zigzag) value. */

@@ -115,4 +115,6 @@ dependencies {
     implementation("org.nanohttpd:nanohttpd:2.3.1")
     implementation("com.google.zxing:core:3.5.3")
     implementation("org.tensorflow:tensorflow-lite:2.16.1")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.79")
+    testImplementation("junit:junit:4.13.2")
 }

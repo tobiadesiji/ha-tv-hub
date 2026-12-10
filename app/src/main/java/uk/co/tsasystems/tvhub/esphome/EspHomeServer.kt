@@ -78,6 +78,9 @@ class EspHomeServer(private val context: Context) {
         // No SPEAKER flag: HA sends spoken replies as URLs, which the TV plays itself.
         private const val VOICE_FEATURES = 1 or 4 or 16 or 32
 
+        private const val NOISE_SET_KEY_REQ = 124
+        private const val NOISE_SET_KEY_RESP = 125
+
         private const val ARG_STRING = 3
         private const val ARG_INT = 1
 
@@ -174,6 +177,14 @@ class EspHomeServer(private val context: Context) {
         clients.clear()
     }
 
+    /** Drops every connection and re-announces on mDNS, e.g. after the encryption key changed. */
+    fun restartConnections() {
+        unregisterMdns()
+        clients.forEach { it.close() }
+        clients.clear()
+        registerMdns()
+    }
+
     private fun stableMac(): String {
         var mac = Prefs.getRaw("esphome_mac")
         if (mac.isBlank()) {
@@ -205,6 +216,8 @@ class EspHomeServer(private val context: Context) {
             setAttribute("network", networkType())
             setAttribute("project_name", "tsasystems.ha_tv_hub")
             setAttribute("project_version", BuildConfig.VERSION_NAME)
+            if (EncryptionKey.get() != null) setAttribute("api_encryption", Noise.PROTOCOL)
+            else setAttribute("api_encryption_supported", Noise.PROTOCOL)
         }
         val listener = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(serviceInfo: NsdServiceInfo) {
@@ -322,18 +335,48 @@ class EspHomeServer(private val context: Context) {
         @Volatile var subscribedStates = false
         @Volatile var subscribedServices = false
         @Volatile var voiceSubscribed = false
+        @Volatile private var session: Noise.Session? = null
+        /** Connected with the all-zeros key to receive the real one: only key setup is allowed. */
+        @Volatile private var provisioning = false
 
         init { isDaemon = true }
 
         override fun run() {
             try {
-                while (!socket.isClosed) {
-                    val preamble = input.read()
-                    if (preamble < 0) throw EOFException()
-                    if (preamble != 0) {
-                        Log.w(TAG, "Client wants encryption (preamble $preamble); plaintext only")
-                        break
+                val first = input.read()
+                if (first < 0) throw EOFException()
+                val key = EncryptionKey.get()
+                if (first == 0x01) {
+                    // Encrypted client. With no key yet, only the all-zeros key is accepted: Home Assistant
+                    // uses it to hand the TV its real key without sending it in the clear.
+                    val s = Noise.accept(
+                        input, output, first, key ?: Noise.ZERO_KEY,
+                        deviceName, stableMac().replace(":", "").lowercase(),
+                    )
+                    if (s == null) {
+                        Log.w(TAG, "Encrypted client used the wrong key")
+                        return
                     }
+                    session = s
+                    provisioning = key == null
+                    while (!socket.isClosed) {
+                        val (type, payload) = s.read(input)
+                        handle(type, ProtoReader(payload))
+                    }
+                    return
+                }
+                if (first != 0x00) return
+                if (key != null) {
+                    // Plaintext client but the TV has a key: answer with an encrypted-style frame so the
+                    // client reports "requires encryption" (Home Assistant then asks for the key).
+                    Log.w(TAG, "Plaintext client refused: encryption is on")
+                    output.write(byteArrayOf(0x01, 0x00, 0x00))
+                    output.flush()
+                    return
+                }
+                var preamble = first
+                while (!socket.isClosed) {
+                    if (preamble != 0) break
                     val len = readVarint()
                     val type = readVarint()
                     val payload = ByteArray(len)
@@ -344,6 +387,8 @@ class EspHomeServer(private val context: Context) {
                         read += n
                     }
                     handle(type, ProtoReader(payload))
+                    preamble = input.read()
+                    if (preamble < 0) throw EOFException()
                 }
             } catch (e: EOFException) {
                 // client went away
@@ -382,15 +427,19 @@ class EspHomeServer(private val context: Context) {
         fun send(type: Int, w: ProtoWriter) = send(type, w.toByteArray())
 
         fun send(type: Int, payload: ByteArray) {
-            val frame = ByteArrayOutputStream(payload.size + 8)
-            frame.write(0)
-            writeVarint(frame, payload.size)
-            writeVarint(frame, type)
-            frame.write(payload)
-            val bytes = frame.toByteArray()
+            val plain: ByteArray? = if (session == null) {
+                val frame = ByteArrayOutputStream(payload.size + 8)
+                frame.write(0)
+                writeVarint(frame, payload.size)
+                writeVarint(frame, type)
+                frame.write(payload)
+                frame.toByteArray()
+            } else null
             try {
                 writer.execute {
                     try {
+                        // Encryption happens on the writer thread so nonces follow the send order.
+                        val bytes = plain ?: session!!.encode(type, payload)
                         output.write(bytes)
                         output.flush()
                     } catch (e: Exception) {
@@ -416,7 +465,29 @@ class EspHomeServer(private val context: Context) {
         }
 
         private fun handle(type: Int, msg: ProtoReader) {
+            if (provisioning && type != HELLO_REQ && type != NOISE_SET_KEY_REQ && type != DEVICE_INFO_REQ &&
+                type != PING_REQ && type != DISCONNECT_REQ
+            ) {
+                Log.w(TAG, "Ignoring message $type on a key-setup connection")
+                return
+            }
             when (type) {
+                NOISE_SET_KEY_REQ -> {
+                    // Only over an encrypted connection: the zero-key setup channel, or the current key
+                    // (an empty key there clears it, which Home Assistant does when the TV is removed).
+                    val raw = msg.bytes(1)
+                    val ok = when {
+                        session == null -> false
+                        raw.isEmpty() -> !provisioning && EncryptionKey.clear()
+                        else -> EncryptionKey.set(String(raw, Charsets.UTF_8))
+                    }
+                    Log.i(TAG, "Home Assistant ${if (raw.isEmpty()) "cleared" else "set"} the encryption key: $ok")
+                    send(NOISE_SET_KEY_RESP, ProtoWriter().bool(1, ok))
+                    if (ok) {
+                        // Reconnect everyone with the new key once the reply has gone out.
+                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ restartConnections() }, 1500)
+                    }
+                }
                 HELLO_REQ -> send(
                     HELLO_RESP,
                     ProtoWriter()
@@ -498,6 +569,8 @@ class EspHomeServer(private val context: Context) {
             .string(12, Build.MANUFACTURER)
             .string(13, friendlyName)
             .uint32(17, if (Prefs.voiceEnabled) VOICE_FEATURES else 0)
+            .bool(19, true) // api_encryption_supported
+            .bool(26, EncryptionKey.get() == null) // api_encryption_provisionable
 
         private fun listEntities() {
             fun base(objectId: String, name: String, icon: String) = ProtoWriter()

@@ -561,6 +561,22 @@ async function initDevice() {
     } catch (e) { toast(e.message, true); }
   });
 
+  const renderEnc = (e) => {
+    $('#enc-line').textContent = e.enabled
+      ? 'The connection to Home Assistant is encrypted. Home Assistant set the key automatically, or you can copy it here if you add the TV by hand.'
+      : 'Not encrypted yet. Home Assistant sets a key automatically the next time it connects (Home Assistant 2025.11 or newer). You can also create one here and paste it into Home Assistant.';
+    $('#enc-show').hidden = !e.enabled;
+    if (e.key) { $('#enc-key').textContent = e.key; $('#enc-key-box').hidden = false; }
+  };
+  renderEnc(await api('encryption'));
+  $('#enc-show').addEventListener('click', async () => renderEnc(await api('encryption?reveal=1')));
+  $('#enc-copy').addEventListener('click', () => navigator.clipboard?.writeText($('#enc-key').textContent).then(() => toast('Key copied')));
+  $('#enc-new').addEventListener('click', async () => {
+    const msg = 'Create a new key? Home Assistant will lose its connection to this TV until you enter the new key there (Settings, Devices and services, ESPHome, this TV, Reconfigure).';
+    if (!window.confirm(msg)) return;
+    try { renderEnc(await api('encryption', { action: 'generate' })); toast('New key created. Enter it in Home Assistant.'); } catch (e) { toast(e.message, true); }
+  });
+
   $('#import').addEventListener('change', async (e) => {
     const file = e.target.files[0];
     if (!file) return;
