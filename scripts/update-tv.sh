@@ -91,5 +91,6 @@ else
   exit 1
 fi
 
-ash am start -n "$PKG/.launcher.LauncherActivity" >/dev/null || true
+# No need to open the app: it restarts its background service by itself after an update,
+# and opening it would interrupt whatever is on the TV.
 say "Done: $(ash dumpsys package "$PKG" | grep -m1 versionName | tr -d ' \r')"
