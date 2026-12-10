@@ -148,7 +148,7 @@ label.wide { margin-bottom: 14px; max-width: 720px; }
 .choice { display: grid; gap: 10px; max-width: 720px; margin-bottom: 18px; }
 .choice label { display: flex; gap: 14px; align-items: flex-start; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--surface); cursor: pointer; color: var(--muted); }
 .choice label:has(input:checked) { border-color: var(--amber); }
-.choice input { accent-color: var(--amber); margin-top: 4px; }
+.choice input { accent-color: var(--amber); margin-top: 4px; flex: none; width: 18px; height: 18px; }
 .choice b { display: block; color: var(--text); }
 
 details.mqtt { max-width: 900px; margin-bottom: 14px; }
@@ -184,3 +184,24 @@ body.plain form { display: grid; gap: 12px; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+/* Theme picker: each option is a tiny home screen in that theme */
+.themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.theme { border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--surface); padding: 8px; cursor: pointer; text-align: left; }
+.theme[aria-checked="true"] { border-color: var(--amber); box-shadow: 0 0 0 1px var(--amber); }
+.theme .mini { position: relative; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; display: grid; grid-template-columns: repeat(4, 1fr); align-content: end; gap: 5px; padding: 10px; }
+.theme .mini i { display: block; height: 18px; }
+.theme .mini b { position: absolute; top: 8px; left: 10px; width: 44%; height: 7px; border-radius: 4px; background: rgba(255, 255, 255, .85); }
+.theme span { display: block; padding: 8px 4px 2px; font-weight: 700; font-size: 14px; }
+.color-pick { display: flex; gap: 8px; }
+.color-pick input[type="color"] { width: 56px; height: 44px; padding: 4px; }
+.row.section { grid-template-columns: 28px minmax(0, 1fr) auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-s); padding: 6px 8px; }
+.row.section input { width: 18px; height: 18px; accent-color: var(--amber); }
+textarea { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-s); padding: 10px 12px; color: var(--text); font: 15px/1.5 var(--font); resize: vertical; }
+textarea:focus { border-color: var(--amber); outline: none; }
+.choice.grid2 { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); max-width: none; }
+.checks { display: flex; flex-wrap: wrap; gap: 10px 22px; margin-bottom: 16px; }
+.check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 15px; }
+.check input { width: 18px; height: 18px; accent-color: var(--amber); }
+input[type="range"] { accent-color: var(--amber); padding: 0; height: 44px; }
+output { color: var(--text); font-weight: 700; }

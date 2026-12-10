@@ -47,6 +47,7 @@ class ScreensaverActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        DeviceState.lastInputAt = android.os.SystemClock.elapsedRealtime()
         if (event.action == KeyEvent.ACTION_UP) finish()
         return true
     }

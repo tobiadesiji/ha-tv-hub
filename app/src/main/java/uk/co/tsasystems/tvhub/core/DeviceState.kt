@@ -10,4 +10,8 @@ object DeviceState {
     val volumePercent = MutableStateFlow<Int?>(null)
     val mqttConnected = MutableStateFlow(false)
     val accessibilityActive = MutableStateFlow(false)
+
+    /** Last remote key press (SystemClock.elapsedRealtime), for the screensaver idle timer. */
+    @Volatile
+    var lastInputAt: Long = android.os.SystemClock.elapsedRealtime()
 }

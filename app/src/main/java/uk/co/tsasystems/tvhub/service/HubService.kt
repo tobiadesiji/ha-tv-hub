@@ -36,6 +36,9 @@ import uk.co.tsasystems.tvhub.ha.HaApi
 import uk.co.tsasystems.tvhub.admin.AdminServer
 import uk.co.tsasystems.tvhub.esphome.EspHomeServer
 import uk.co.tsasystems.tvhub.mqtt.MqttBridge
+import uk.co.tsasystems.tvhub.screensaver.ScreensaverActivity
+import uk.co.tsasystems.tvhub.screensaver.ScreensaverConfig
+import android.os.SystemClock
 import kotlin.math.roundToInt
 
 /**
@@ -210,11 +213,28 @@ class HubService : LifecycleService() {
             val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
             DeviceState.volumePercent.value =
                 (am.getStreamVolume(AudioManager.STREAM_MUSIC) * 100.0 / max).roundToInt()
+            idleScreensaver(am)
             // The accessibility service reports the foreground app instantly; usage stats are the fallback.
             if (!DeviceState.accessibilityActive.value) foregroundFromUsageStats()?.let {
                 DeviceState.foregroundPackage.value = it
             }
             delay(3000)
+        }
+    }
+
+    /** Starts the screensaver after the configured idle time, unless something is playing. */
+    private fun idleScreensaver(am: AudioManager) {
+        val cfg = ScreensaverConfig.load()
+        if (cfg.idleMinutes <= 0 || !DeviceState.accessibilityActive.value) return
+        if (!DeviceState.screenOn.value || DeviceState.screensaverActive.value) return
+        val now = SystemClock.elapsedRealtime()
+        if (cfg.skipWhenPlaying && am.isMusicActive) {
+            DeviceState.lastInputAt = now // playback counts as activity
+            return
+        }
+        if (now - DeviceState.lastInputAt >= cfg.idleMinutes * 60_000L) {
+            DeviceState.lastInputAt = now
+            ScreensaverActivity.start(this)
         }
     }
 

@@ -54,6 +54,7 @@ class HubAccessibilityService : AccessibilityService() {
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
+        DeviceState.lastInputAt = android.os.SystemClock.elapsedRealtime()
         if (event.keyCode == KeyEvent.KEYCODE_HOME && Prefs.homeOverride) {
             if (event.action == KeyEvent.ACTION_UP) LauncherActivity.bringToFront(this)
             return true

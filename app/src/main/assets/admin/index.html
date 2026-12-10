@@ -107,6 +107,27 @@
           <label>Weather<input id="l-weather" list="entities" placeholder="weather.home"></label>
         </div>
 
+        <h2>Theme</h2>
+        <div id="themes" class="themes" role="radiogroup" aria-label="Theme"></div>
+        <div class="field-row">
+          <label>Wallpaper image (optional)<input id="l-wallpaper" placeholder="/local/tv/wallpaper.jpg or https://…"></label>
+          <label>Accent colour
+            <span class="color-pick"><input type="color" id="l-accent"><button type="button" class="btn ghost" id="l-accent-clear">Theme default</button></span>
+          </label>
+          <label>Card size
+            <select id="l-card"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select>
+          </label>
+        </div>
+
+        <h2>Sections</h2>
+        <p class="sub">What the home screen shows, top to bottom.</p>
+        <div id="l-sections" class="rows"></div>
+
+        <h2>At a glance</h2>
+        <p class="sub">Small live chips under the clock, also shown on the screensaver: temperatures, bins, who's home, anything in Home Assistant.</p>
+        <div id="l-glance" class="rows"></div>
+        <button class="btn ghost" id="add-glance">Add chip</button>
+
         <h2>Home Assistant tiles</h2>
         <p class="sub">OK on the remote toggles a tile; holding OK opens its controls.</p>
         <div id="l-tiles" class="rows"></div>
@@ -128,17 +149,73 @@
       <section class="page" data-page="screensaver">
         <header class="page-head">
           <h1>Screensaver</h1>
-          <p>Shows when the TV has been idle for its screensaver time, or when Home Assistant turns it on.</p>
+          <p>Starts after the idle time below, from Home Assistant, or from the TV's own screensaver timer.</p>
         </header>
-        <div class="choice" id="ss-mode">
-          <label><input type="radio" name="ss" value="clock"><span><b>Clock</b>Large time, date and weather that drift slowly to protect the panel.</span></label>
-          <label><input type="radio" name="ss" value="url"><span><b>Web page</b>Any page, such as a fireplace or photo frame.</span></label>
+
+        <div class="choice grid2" id="ss-mode">
+          <label><input type="radio" name="ss" value="clock"><span><b>Clock</b>Time, date, weather and glance chips that drift to protect the panel.</span></label>
+          <label><input type="radio" name="ss" value="photos"><span><b>Photo slideshow</b>Your pictures, crossfading with a slow pan.</span></label>
+          <label><input type="radio" name="ss" value="image"><span><b>Refreshing image</b>One picture reloaded every few seconds, such as a camera snapshot.</span></label>
+          <label><input type="radio" name="ss" value="camera"><span><b>Live camera</b>A go2rtc stream, full screen and muted.</span></label>
+          <label><input type="radio" name="ss" value="web"><span><b>Web page</b>Any page, such as a fireplace.</span></label>
           <label><input type="radio" name="ss" value="dashboard"><span><b>Home Assistant dashboard</b>Signed in automatically.</span></label>
+          <label><input type="radio" name="ss" value="black"><span><b>Black</b>Plain black, panel stays on.</span></label>
         </div>
-        <label class="wide" id="ss-url-wrap">Address<input id="ss-url" placeholder="https://… or /lovelace/xmas"></label>
-        <label class="wide">Weather on the clock<input id="ss-weather" list="entities" placeholder="weather.home"></label>
+
+        <div class="ss-opts" data-modes="clock">
+          <label class="wide">Clock style
+            <select id="ss-clock_style"><option value="large">Large, centred</option><option value="minimal">Minimal</option><option value="corner">Bottom corner</option></select>
+          </label>
+        </div>
+        <div class="ss-opts" data-modes="photos">
+          <label class="wide">Photo addresses, one per line
+            <textarea id="ss-photos" rows="6" placeholder="/local/photos/beach.jpg&#10;https://example.com/family.jpg"></textarea>
+          </label>
+          <div class="field-row">
+            <label>Seconds per photo<input id="ss-photo_seconds" type="number" min="5"></label>
+            <label>Fit
+              <select id="ss-photo_fit"><option value="cover">Fill the screen</option><option value="contain">Show whole photo</option></select>
+            </label>
+            <label>Slow pan
+              <select id="ss-ken_burns"><option value="true">On</option><option value="false">Off</option></select>
+            </label>
+          </div>
+        </div>
+        <div class="ss-opts" data-modes="image web dashboard camera">
+          <label class="wide"><span id="ss-url-label">Address</span><input id="ss-url" placeholder="https://…"></label>
+        </div>
+        <div class="ss-opts" data-modes="image">
+          <label class="wide">Reload every (seconds)<input id="ss-image_refresh_seconds" type="number" min="2"></label>
+        </div>
+        <div class="ss-opts" data-modes="camera">
+          <label class="wide">go2rtc stream name<input id="ss-camera_stream" placeholder="Front_door_low"></label>
+        </div>
+
+        <h2>On screen</h2>
+        <div class="checks">
+          <label class="check"><input type="checkbox" id="ss-show_date"> Date</label>
+          <label class="check"><input type="checkbox" id="ss-show_weather"> Weather</label>
+          <label class="check"><input type="checkbox" id="ss-show_glance"> At-a-glance chips</label>
+          <label class="check" data-not-modes="clock black"><input type="checkbox" id="ss-overlay_clock"> Clock in a corner</label>
+        </div>
+        <div class="field-row">
+          <label>Weather entity<input id="ss-weather" list="entities" placeholder="weather.home"></label>
+          <label>Corner
+            <select id="ss-overlay_position"><option value="bottom_right">Bottom right</option><option value="bottom_left">Bottom left</option><option value="top_right">Top right</option><option value="top_left">Top left</option></select>
+          </label>
+          <label>Dim <output id="ss-dim-out"></output><input id="ss-dim" type="range" min="0" max="85" step="5"></label>
+        </div>
+
+        <h2>When it starts</h2>
+        <div class="field-row">
+          <label>Start after (minutes idle, 0 = the TV's own timer)<input id="ss-idle_minutes" type="number" min="0" max="240"></label>
+          <label>While something plays
+            <select id="ss-skip_when_playing"><option value="true">Wait until it stops</option><option value="false">Start anyway</option></select>
+          </label>
+        </div>
+
         <div class="savebar"><span id="ss-status"></span>
-          <button class="btn" data-cmd='{"action":"screensaver","state":"on"}'>Preview on the TV</button>
+          <button class="btn" id="ss-preview">Preview on the TV</button>
           <button class="btn primary" id="save-ss">Save screensaver</button>
         </div>
       </section>

@@ -200,12 +200,36 @@ function initNow() {
 
 let layout = null;
 
+const THEMES = [
+  { id: 'classic', name: 'Classic', bg: 'linear-gradient(#0b1424, #060a12)', card: 'rgba(255,255,255,.16)', radius: '6px' },
+  { id: 'glass', name: 'Glass', bg: 'radial-gradient(circle at 15% 20%, rgba(91,140,255,.6), transparent 55%), radial-gradient(circle at 85% 85%, rgba(255,143,177,.5), transparent 50%), linear-gradient(#2b3a55, #151b2b)', card: 'rgba(255,255,255,.22)', border: '1px solid rgba(255,255,255,.35)', radius: '8px' },
+  { id: 'aurora', name: 'Aurora', bg: 'radial-gradient(circle at 20% 15%, rgba(52,211,153,.55), transparent 55%), radial-gradient(circle at 75% 10%, rgba(139,92,246,.5), transparent 50%), linear-gradient(#050b1a, #02040a)', card: 'rgba(255,255,255,.13)', border: '1px solid rgba(255,255,255,.16)', radius: '7px' },
+  { id: 'minimal', name: 'Minimal black', bg: '#000', card: '#121212', border: '1px solid #2a2a2a', radius: '3px' },
+  { id: 'seasonal', name: 'Seasonal', bg: 'radial-gradient(circle at 85% 10%, rgba(225,29,72,.45), transparent 50%), radial-gradient(circle at 15% 90%, rgba(251,191,36,.35), transparent 50%), linear-gradient(#0e2a1f, #1c0a0c)', card: 'rgba(255,255,255,.15)', border: '1px solid rgba(253,230,138,.25)', radius: '7px' },
+];
+
+const SECTION_NAMES = {
+  glance: 'At a glance',
+  favourites: 'Favourite apps',
+  tiles: 'Home Assistant tiles',
+  dashboards: 'Dashboards and settings',
+  apps: 'All apps',
+};
+
 async function initHome() {
   loadEntities();
   const [cfg, apps] = await Promise.all([api('launcher'), getApps(true)]);
+  const shown = cfg.sections || Object.keys(SECTION_NAMES);
   layout = {
+    ...cfg,
     title: cfg.title || '',
     weather_entity: cfg.weather_entity || '',
+    theme: cfg.theme || 'classic',
+    wallpaper: cfg.wallpaper || '',
+    accent: cfg.accent || '',
+    card_size: cfg.card_size || 'medium',
+    sectionList: [...shown.map((id) => ({ id, on: true })), ...Object.keys(SECTION_NAMES).filter((id) => !shown.includes(id)).map((id) => ({ id, on: false }))],
+    glance: cfg.glance || [],
     tiles: cfg.tiles || [],
     dashboards: cfg.dashboards || [],
     pinned_apps: cfg.pinned_apps || [],
@@ -213,13 +237,66 @@ async function initHome() {
   };
   $('#l-title').value = layout.title;
   $('#l-weather').value = layout.weather_entity;
+  $('#l-wallpaper').value = layout.wallpaper;
+  $('#l-card').value = layout.card_size;
+  $('#l-accent').value = layout.accent || '#f0a64a';
+  $('#l-accent').dataset.set = layout.accent ? '1' : '';
+  $('#l-accent').addEventListener('input', () => { $('#l-accent').dataset.set = '1'; });
+  $('#l-accent-clear').addEventListener('click', () => { $('#l-accent').dataset.set = ''; toast('Accent follows the theme'); });
+
+  renderThemes();
+  renderSections();
+  renderEntityRows('#l-glance', layout.glance, 'sensor.outside_temperature', 'Label (optional)', 'No chips yet.');
   renderTiles();
   renderDashboards();
   renderApps(apps);
 
+  $('#add-glance').addEventListener('click', () => { layout.glance.push({ entity: '', name: '', icon: '' }); renderEntityRows('#l-glance', layout.glance, 'sensor.outside_temperature', 'Label (optional)', 'No chips yet.', true); });
   $('#add-tile').addEventListener('click', () => { layout.tiles.push({ entity: '', name: '', icon: '' }); renderTiles(true); });
   $('#add-dash').addEventListener('click', () => { layout.dashboards.push({ name: '', path: '/lovelace/' }); renderDashboards(true); });
   $('#save-home').addEventListener('click', saveHome);
+}
+
+function renderThemes() {
+  const box = $('#themes');
+  box.innerHTML = '';
+  for (const t of THEMES) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'theme';
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', String(layout.theme === t.id));
+    b.innerHTML = '<div class="mini"><b></b><i></i><i></i><i></i><i></i></div><span></span>';
+    const mini = $('.mini', b);
+    mini.style.background = t.bg;
+    for (const i of $$('i', mini)) {
+      i.style.background = t.card;
+      i.style.borderRadius = t.radius;
+      if (t.border) i.style.border = t.border;
+    }
+    $('span', b).textContent = t.name;
+    b.addEventListener('click', () => { layout.theme = t.id; renderThemes(); });
+    box.append(b);
+  }
+}
+
+function renderSections() {
+  const box = $('#l-sections');
+  box.innerHTML = '';
+  layout.sectionList.forEach((sec, i) => {
+    const row = document.createElement('div');
+    row.className = 'row section';
+    row.innerHTML = '<input type="checkbox"><span></span>';
+    const cb = $('input', row);
+    cb.checked = sec.on;
+    cb.setAttribute('aria-label', `Show ${SECTION_NAMES[sec.id]}`);
+    cb.addEventListener('change', () => { sec.on = cb.checked; });
+    $('span', row).textContent = SECTION_NAMES[sec.id];
+    const t = tools(layout.sectionList, i, renderSections);
+    t.lastChild.remove(); // sections can be hidden but not removed
+    row.append(t);
+    box.append(row);
+  });
 }
 
 function moveItem(list, i, d) {
@@ -256,23 +333,29 @@ function input(value, placeholder, onInput, extra = {}) {
   return el;
 }
 
-function renderTiles(focusLast = false) {
-  const box = $('#l-tiles');
+function renderEntityRows(sel, list, entityHint, nameHint, emptyText, focusLast = false) {
+  const box = $(sel);
+  const rerender = () => renderEntityRows(sel, list, entityHint, nameHint, emptyText);
   box.innerHTML = '';
-  layout.tiles.forEach((t, i) => {
+  list.forEach((t, i) => {
     const row = document.createElement('div');
     row.className = 'row tile';
-    const icon = input(t.icon, '💡', (v) => (t.icon = v), { className: 'icon', ariaLabel: 'Icon' });
-    const ent = input(t.entity, 'light.living_room', (v) => (t.entity = v));
+    const icon = input(t.icon, '💡', (v) => (t.icon = v), { className: 'icon' });
+    icon.setAttribute('aria-label', 'Icon');
+    const ent = input(t.entity, entityHint, (v) => (t.entity = v));
     ent.setAttribute('list', 'entities');
     ent.setAttribute('aria-label', 'Entity');
-    const name = input(t.name, 'Name on the TV (optional)', (v) => (t.name = v), { className: 'name-input' });
+    const name = input(t.name, nameHint, (v) => (t.name = v), { className: 'name-input' });
     name.setAttribute('aria-label', 'Name');
-    row.append(icon, ent, name, tools(layout.tiles, i, renderTiles));
+    row.append(icon, ent, name, tools(list, i, rerender));
     box.append(row);
   });
-  if (!layout.tiles.length) box.innerHTML = '<p class="sub">No tiles yet. Add lights, heating, scenes or scripts.</p>';
-  if (focusLast) $$('.row.tile input[list]', box).pop()?.focus();
+  if (!list.length) box.innerHTML = `<p class="sub">${esc(emptyText)}</p>`;
+  if (focusLast) $$('input[list]', box).pop()?.focus();
+}
+
+function renderTiles(focusLast = false) {
+  renderEntityRows('#l-tiles', layout.tiles, 'light.living_room', 'Name on the TV (optional)', 'No tiles yet. Add lights, heating, scenes or scripts.', focusLast);
 }
 
 function renderDashboards(focusLast = false) {
@@ -294,7 +377,6 @@ function renderDashboards(focusLast = false) {
 
 function renderApps(apps) {
   const byPkg = Object.fromEntries(apps.map((a) => [a.package, a]));
-  // Favourites, in order
   const fav = $('#l-fav');
   fav.innerHTML = '';
   layout.pinned_apps = layout.pinned_apps.filter((p) => byPkg[p]);
@@ -337,12 +419,22 @@ function renderApps(apps) {
 const remove = (list, v) => { const i = list.indexOf(v); if (i >= 0) list.splice(i, 1); };
 const toggle = (list, v) => (list.includes(v) ? remove(list, v) : list.push(v));
 
+const cleanEntities = (list) => list
+  .filter((t) => t.entity.trim())
+  .map((t) => ({ entity: t.entity.trim(), name: t.name?.trim() || undefined, icon: t.icon?.trim() || undefined }));
+
 async function saveHome() {
-  layout.title = $('#l-title').value.trim();
-  layout.weather_entity = $('#l-weather').value.trim();
+  const { sectionList, ...rest } = layout;
   const clean = {
-    ...layout,
-    tiles: layout.tiles.filter((t) => t.entity.trim()).map((t) => ({ entity: t.entity.trim(), name: t.name?.trim() || undefined, icon: t.icon?.trim() || undefined })),
+    ...rest,
+    title: $('#l-title').value.trim(),
+    weather_entity: $('#l-weather').value.trim(),
+    wallpaper: $('#l-wallpaper').value.trim(),
+    accent: $('#l-accent').dataset.set ? $('#l-accent').value : '',
+    card_size: $('#l-card').value,
+    sections: sectionList.filter((x) => x.on).map((x) => x.id),
+    glance: cleanEntities(layout.glance),
+    tiles: cleanEntities(layout.tiles),
     dashboards: layout.dashboards.filter((d) => d.path.trim()).map((d) => ({ name: d.name.trim() || d.path.trim(), path: d.path.trim() })),
   };
   try {
@@ -354,31 +446,63 @@ async function saveHome() {
 
 // ------------------------------------------------------------------ Screensaver
 
+const SS_FIELDS = ['clock_style', 'photo_seconds', 'photo_fit', 'ken_burns', 'image_refresh_seconds', 'camera_stream', 'overlay_position', 'idle_minutes', 'skip_when_playing'];
+const SS_CHECKS = ['show_date', 'show_weather', 'show_glance', 'overlay_clock'];
+
 async function initScreensaver() {
   loadEntities();
-  const s = await api('settings');
-  const mode = s.screensaver_mode || 'clock';
-  $$('#ss-mode input').forEach((r) => { r.checked = r.value === mode; r.addEventListener('change', ssMode); });
-  $('#ss-url').value = s.screensaver_url || '';
+  const s = await api('screensaver');
+  $$('#ss-mode input').forEach((r) => { r.checked = r.value === s.mode; r.addEventListener('change', ssMode); });
+  for (const k of SS_FIELDS) { const el = $(`#ss-${k}`); if (el) el.value = String(s[k] ?? ''); }
+  for (const k of SS_CHECKS) $(`#ss-${k}`).checked = !!s[k];
+  $('#ss-url').value = s.url || '';
+  $('#ss-photos').value = (s.photos || []).join('\n');
   $('#ss-weather').value = s.weather_entity || '';
+  $('#ss-dim').value = s.dim || 0;
+  const dimOut = () => { $('#ss-dim-out').textContent = `${$('#ss-dim').value}%`; };
+  $('#ss-dim').addEventListener('input', dimOut);
+  dimOut();
   ssMode();
+
+  const collect = () => {
+    const body = {
+      mode: $('#ss-mode input:checked')?.value || 'clock',
+      url: $('#ss-url').value.trim(),
+      photos: $('#ss-photos').value.split('\n').map((l) => l.trim()).filter(Boolean),
+      weather_entity: $('#ss-weather').value.trim(),
+      dim: Number($('#ss-dim').value),
+    };
+    for (const k of SS_FIELDS) {
+      const v = $(`#ss-${k}`).value;
+      body[k] = v === 'true' ? true : v === 'false' ? false : (/^\d+$/.test(v) ? Number(v) : v);
+    }
+    for (const k of SS_CHECKS) body[k] = $(`#ss-${k}`).checked;
+    return body;
+  };
+
   $('#save-ss').addEventListener('click', async () => {
     try {
-      await api('settings', {
-        screensaver_mode: $('#ss-mode input:checked').value,
-        screensaver_url: $('#ss-url').value.trim(),
-        weather_entity: $('#ss-weather').value.trim(),
-      });
-      $('#ss-status').textContent = 'Saved. Use preview to see it on the TV.';
+      await api('screensaver', collect());
+      $('#ss-status').textContent = 'Saved.';
       toast('Screensaver saved');
+    } catch (e) { toast(e.message, true); }
+  });
+  $('#ss-preview').addEventListener('click', async () => {
+    try {
+      await api('screensaver', collect());
+      await api('command', { action: 'screensaver', state: 'on' });
+      toast('Saved and started on the TV');
     } catch (e) { toast(e.message, true); }
   });
 }
 
 function ssMode() {
-  const mode = $('#ss-mode input:checked')?.value;
-  $('#ss-url-wrap').hidden = mode === 'clock';
-  $('#ss-url').placeholder = mode === 'dashboard' ? '/lovelace/xmas' : 'https://…';
+  const mode = $('#ss-mode input:checked')?.value || 'clock';
+  $$('.ss-opts').forEach((el) => { el.hidden = !el.dataset.modes.split(' ').includes(mode); });
+  $$('[data-not-modes]').forEach((el) => { el.hidden = el.dataset.notModes.split(' ').includes(mode); });
+  const labels = { image: 'Image address', web: 'Page address', dashboard: 'Dashboard path', camera: 'Or a full stream address (rtsp:// or .m3u8)' };
+  $('#ss-url-label').textContent = labels[mode] || 'Address';
+  $('#ss-url').placeholder = mode === 'dashboard' ? '/lovelace/xmas' : mode === 'image' ? '/api/frigate/notifications/…/snapshot.jpg' : 'https://…';
 }
 
 // ------------------------------------------------------------------ Pop-ups

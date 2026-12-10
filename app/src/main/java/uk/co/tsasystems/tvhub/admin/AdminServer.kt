@@ -31,6 +31,7 @@ import uk.co.tsasystems.tvhub.ha.HaApi
 import uk.co.tsasystems.tvhub.ha.HaAuth
 import uk.co.tsasystems.tvhub.mqtt.MqttBridge
 import uk.co.tsasystems.tvhub.remote.RemoteKeys
+import uk.co.tsasystems.tvhub.screensaver.ScreensaverConfig
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.security.SecureRandom
@@ -150,6 +151,11 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
             Method.POST to "launcher" -> {
                 saveLauncher(body)
                 ok()
+            }
+            Method.GET to "screensaver" -> json(ScreensaverConfig.load().toJson())
+            Method.POST to "screensaver" -> {
+                ScreensaverConfig.save(body)
+                json(ScreensaverConfig.load().toJson())
             }
             Method.GET to "ha/entities" -> json(haEntities())
             Method.GET to "logs" -> NanoHTTPD.newFixedLengthResponse(Response.Status.OK, "text/plain; charset=utf-8", logs())
@@ -409,6 +415,7 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
     private fun exportConfig(): JSONObject = JSONObject()
         .put("app", "ha-tv-hub")
         .put("version", BuildConfig.VERSION_NAME)
+        .put("screensaver", ScreensaverConfig.load().toJson())
         .put("settings", JSONObject().apply { for (k in adminKeys) put(k, Prefs.effective(k)) })
         .put("launcher", JSONObject(Prefs.launcherConfigJson.ifBlank { "{}" }))
 
@@ -419,6 +426,7 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
             for (k in s.keys()) if (k in adminKeys && k != Prefs.DEVICE_NAME) Prefs.setRaw(k, s.optString(k))
         }
         body.optJSONObject("launcher")?.let { if (it.length() > 0) saveLauncher(it) }
+        body.optJSONObject("screensaver")?.let { ScreensaverConfig.save(it) }
     }
 
     // ------------------------------------------------------------------ responses

@@ -184,14 +184,24 @@ See [`homeassistant/launcher-config.example.json`](homeassistant/launcher-config
 
 ## Screensaver
 
-Three modes (`screensaver_mode`):
+Set it up on the admin page's **Screensaver** tab:
 
-- `clock`: large clock, date and weather that drift slowly to avoid burn-in
-- `url`: any web page (e.g. a fireplace or photo-frame web app)
-- `dashboard`: an HA dashboard path
+- **Modes:** clock (large, minimal or corner style), photo slideshow (crossfade and slow pan, a list
+  of image addresses; `/local/...` and other HA paths are fetched with the TV's token), refreshing
+  image (for example a camera snapshot), live go2rtc camera, web page, HA dashboard, or black.
+- **On screen:** date, weather, the at-a-glance chips, and a corner clock over photos, cameras and
+  pages. **Dim** darkens everything for night time.
+- **When it starts:** after N idle minutes (any remote key counts as activity, and it waits while
+  something is playing), from Home Assistant's screensaver switch, or from the TV's own timer as the
+  system screensaver.
 
-It runs as the TV's system screensaver (after the TV's idle timeout) and can also be started from HA
-with the screensaver switch.
+## Themes
+
+The **Home screen** tab picks a theme: Classic, Glass (frosted cards over a blurred wallpaper),
+Aurora, Minimal black or Seasonal (Christmas snow in December, Halloween in late October, Aurora the
+rest of the year). Add a wallpaper image, an accent colour and a card size, choose which sections show
+and in what order, and add at-a-glance chips. On the TV, hold OK on an app to favourite, move or hide
+it; hidden apps come back from the **Hidden apps** card.
 
 ## Building
 
