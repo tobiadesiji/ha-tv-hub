@@ -21,6 +21,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
@@ -39,6 +40,7 @@ import kotlin.math.roundToInt
  * Foreground service that keeps the MQTT bridge alive and watches the TV's state
  * (screen, volume, foreground app).
  */
+@OptIn(FlowPreview::class)
 class HubService : LifecycleService() {
 
     companion object {
