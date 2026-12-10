@@ -7,13 +7,19 @@ Assistant as an **MQTT device** for automations and dashboards.
 
 Think of it as Kiosk Satellite for the TV in the corner: built for a remote, not a touchscreen.
 
+> **Unofficial.** HA TV Hub is a community app for Home Assistant. It is not affiliated with or endorsed
+> by Home Assistant or the Open Home Foundation.
+
 ## What you get in Home Assistant
 
 Each TV appears in Home Assistant as its own device, in one of two ways (setting `integration`):
 
 - **ESPHome (default, recommended):** the app speaks the ESPHome native API on port 6053 and announces
   itself over mDNS, so Home Assistant's built-in ESPHome integration discovers it under
-  **Settings → Devices & services → Discovered**. No broker, no login.
+  **Settings → Devices & services → Discovered**. No broker, no login. The connection is
+  **encrypted**: when Home Assistant first connects it creates a key and hands it to the TV over a
+  temporary encrypted channel (the same way it sets up new ESPHome devices), so there's nothing to copy.
+  The admin page's Device tab can show the key, or create one to paste into Home Assistant by hand.
 - **MQTT:** MQTT discovery through your broker (`integration: mqtt`, or `both`).
 
 ESPHome adds **remote-control buttons** (D-pad, OK, back, home, play/pause, next/previous, rewind,
@@ -55,8 +61,9 @@ With MQTT the entities are:
 
 ## Install
 
-1. **Get the APK** from the latest [Actions run](../../actions) (artifact `ha-tv-hub-apk`) or a
-   [release](../../releases).
+1. **Get the APK** from the [latest release](../../releases/latest) (Stable), or the rolling
+   [Beta](../../releases/tag/dev). With [Obtainium](https://github.com/ImranR98/Obtainium) on a phone you
+   can track this repository; on the TV, the app updates itself (see *Updates*).
 2. **Turn on ADB on the TV**: Settings → System → About → click *Android TV OS build* 7 times, then
    Settings → System → Developer options → *USB debugging* (and *Wireless debugging* on newer Google TV).
 3. **Run the setup script** from a computer on the same network (needs `adb`):
@@ -82,6 +89,34 @@ With MQTT the entities are:
    `pair` command.
 
 You can still pass `TVHUB_HA_TOKEN` and the MQTT login to the setup script instead if you prefer.
+
+On a new install the TV opens a **setup wizard**: sign in with your phone, add the TV in Home
+Assistant (it shows when Home Assistant has connected and whether the link is encrypted), and turn on
+permissions one by one, each with what it unlocks and the ADB command for TVs that hide that setting.
+Reopen it any time from the admin page (Device → *Open setup on the TV*) or with the `setup` command.
+
+To update over ADB and keep all settings: `scripts/update-tv.sh <tv-ip> [beta|stable|file.apk]`.
+
+### Permissions, and what works without them
+
+Nothing is required; each permission adds features. The admin page and the *Missing permissions*
+diagnostic sensor in Home Assistant show what's off.
+
+| Permission | Adds | Without it |
+|---|---|---|
+| Accessibility service | Home button capture, D-pad/OK/Back from HA, typing, live view, pop-ups without other permissions, voice button | Media and volume keys still work; pop-ups need *Display over other apps* |
+| Display over other apps | Pop-ups and opening screens while another app is in front | Pop-ups only through the accessibility service |
+| Usage access | Foreground app and idle timer without the accessibility service | Those come from the accessibility service only |
+| Microphone | Wake words and push-to-talk | No voice |
+| Install apps | Self-updates | Update with the script or by hand |
+
+## Updates
+
+The app checks GitHub every six hours. Choose the channel on the admin page (Device → Updates):
+**Stable** follows published releases, **Beta** follows every change. Home Assistant shows an
+**App update** entity with an Install button, and the app can install updates by itself while the TV
+isn't in use. Downloads are only installed if their SHA-256 matches the release and they're signed
+with the same key as the installed app.
 
 ### Replacing the Google TV home screen
 
@@ -236,20 +271,25 @@ feature front end is TensorFlow's microfrontend (Apache 2.0) with KISS FFT (BSD)
 ./gradlew assembleRelease   # JDK 17, Android SDK 35, NDK + CMake 3.22.1
 ```
 
-CI builds an APK on every push and publishes it to the rolling
-[`dev` pre-release](../../releases/tag/dev). Dev builds are signed with `app/dev-signing.jks`, a key that is
-public on purpose so every build installs over the last one. For builds you distribute, use your own key
-by adding these repository secrets: `TVHUB_KEYSTORE_BASE64` (`base64 -w0 release.jks`),
-`TVHUB_KEYSTORE_PASSWORD`, `TVHUB_KEY_ALIAS`, `TVHUB_KEY_PASSWORD`. Tag `v0.1.0` to publish a
-release.
+CI builds and tests every push. Pushes to `main` publish the **Beta** build (the rolling
+[`dev` pre-release](../../releases/tag/dev)); to publish a **Stable** release, run the *Build APK* workflow
+by hand with a version number (Actions → Build APK → Run workflow), then bump `VERSION` for the next
+betas. Version codes come from the commit count, so every build sorts after the last.
+
+Published builds are signed with the release key from the `TVHUB_KEYSTORE_BASE64`,
+`TVHUB_KEYSTORE_PASSWORD`, `TVHUB_KEY_ALIAS` and `TVHUB_KEY_PASSWORD` secrets
+(`scripts/create-release-key.command` makes the key on a Mac and adds them). Until those exist, and for
+pull requests, builds use `app/dev-signing.jks`, a key that is public on purpose. CI also checks that
+every 64-bit native library is aligned for 16 KB memory pages.
 
 ## Notes and limits
 
 - **Remote key presses:** Android doesn't let a normal app press arbitrary remote buttons. Use Home
   Assistant's *Android TV Remote* integration for D-pad/media keys; this app adds what that
   integration can't do (pop-ups, launcher, screensaver, opening URLs and dashboards).
-- **Security:** the HA token is stored in the app's private storage on the TV. Use a dedicated HA user
-  and token for the TVs, and a dedicated MQTT user.
+- **Security:** the HA token and the ESPHome encryption key are stored in the app's private storage on
+  the TV. The admin page needs a Home Assistant administrator to sign in. Use a dedicated MQTT user if
+  you use MQTT.
 - **Package name:** `uk.co.tsasystems.tvhub`.
 
 ## Roadmap

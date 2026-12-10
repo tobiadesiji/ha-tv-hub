@@ -234,3 +234,4 @@ output { color: var(--text); font-weight: 700; }
 .key-box { display: flex; gap: 10px; align-items: center; margin: 6px 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--surface); max-width: 70ch; }
 .key-box code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
 .key-box[hidden] { display: none; }
+.dpad.off, .keys .off { opacity: .35; }

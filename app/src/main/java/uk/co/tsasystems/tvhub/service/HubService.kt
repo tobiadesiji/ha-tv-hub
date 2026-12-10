@@ -274,6 +274,7 @@ class HubService : LifecycleService() {
                 (am.getStreamVolume(AudioManager.STREAM_MUSIC) * 100.0 / max).roundToInt()
             idleScreensaver(am)
             // The accessibility service reports the foreground app instantly; usage stats are the fallback.
+            if (!DeviceState.accessibilityActive.value) inputFromUsageStats()
             if (!DeviceState.accessibilityActive.value) foregroundFromUsageStats()?.let {
                 DeviceState.foregroundPackage.value = it
             }
@@ -284,7 +285,8 @@ class HubService : LifecycleService() {
     /** Starts the screensaver after the configured idle time, unless something is playing. */
     private fun idleScreensaver(am: AudioManager) {
         val cfg = ScreensaverConfig.load()
-        if (cfg.idleMinutes <= 0 || !DeviceState.accessibilityActive.value) return
+        // Button presses come from the accessibility service, or from usage access as a fallback.
+        if (cfg.idleMinutes <= 0 || (!DeviceState.accessibilityActive.value && !hasUsageAccess())) return
         if (!DeviceState.screenOn.value || DeviceState.screensaverActive.value) return
         val now = SystemClock.elapsedRealtime()
         if (cfg.skipWhenPlaying && am.isMusicActive) {
@@ -306,6 +308,25 @@ class HubService : LifecycleService() {
             appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), packageName)
         }
         return mode == AppOpsManager.MODE_ALLOWED
+    }
+
+    /** Without the accessibility service: any user interaction Android logged counts as input for the idle timer. */
+    private fun inputFromUsageStats() {
+        if (!hasUsageAccess()) return
+        val usm = getSystemService(UsageStatsManager::class.java) ?: return
+        val end = System.currentTimeMillis()
+        val events = usm.queryEvents(end - 30_000, end)
+        val e = UsageEvents.Event()
+        var latest = 0L
+        while (events.hasNextEvent()) {
+            events.getNextEvent(e)
+            if (e.eventType == 7 /* USER_INTERACTION */ || e.eventType == UsageEvents.Event.ACTIVITY_RESUMED) latest = maxOf(latest, e.timeStamp)
+        }
+        if (latest > 0) {
+            val ago = end - latest
+            val at = SystemClock.elapsedRealtime() - ago
+            if (at > DeviceState.lastInputAt) DeviceState.lastInputAt = at
+        }
     }
 
     private fun foregroundFromUsageStats(): String? {

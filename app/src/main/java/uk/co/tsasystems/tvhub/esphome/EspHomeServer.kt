@@ -125,6 +125,7 @@ class EspHomeServer(private val context: Context) {
     private val kAdminUrl = keyFor("admin_url")
     private val kWakeWord = keyFor("wake_word")
     private val kUpdate = keyFor("app_update")
+    private val kMissing = keyFor("missing_permissions")
     private val extraButtons = listOf(
         Triple("reload", "Reload web view", "mdi:refresh"),
         Triple("close_overlays", "Close pop-ups", "mdi:close-box-multiple"),
@@ -594,6 +595,10 @@ class EspHomeServer(private val context: Context) {
                 base("admin_url", "Admin page", "").string(5, "mdi:web").enumValue(7, 2), // entity_category = diagnostic
             )
             send(LIST_BINARY_SENSOR, base("screen", "Screen", "").string(5, "power"))
+            send(
+                LIST_TEXT_SENSOR,
+                base("missing_permissions", "Missing permissions", "").string(5, "mdi:shield-alert-outline").enumValue(7, 2),
+            )
             send(LIST_SWITCH, base("screensaver", "Screensaver", "").string(5, "mdi:fireplace"))
             send(LIST_UPDATE, base("app_update", "App update", "").enumValue(7, 1).string(8, "firmware"))
             if (Prefs.voiceEnabled) {
@@ -646,6 +651,11 @@ class EspHomeServer(private val context: Context) {
             )
             send(BINARY_SENSOR_STATE, ProtoWriter().fixed32(1, kScreen).bool(2, DeviceState.screenOn.value))
             send(SWITCH_STATE, ProtoWriter().fixed32(1, kScreensaver).bool(2, DeviceState.screensaverActive.value))
+            val missing = uk.co.tsasystems.tvhub.setup.Permissions.all
+                .filter { !runCatching { it.granted(context) }.getOrDefault(false) }
+                .joinToString(", ") { it.title }
+                .ifBlank { "None" }
+            send(TEXT_SENSOR_STATE, ProtoWriter().fixed32(1, kMissing).string(2, missing.take(250)))
             val up = uk.co.tsasystems.tvhub.update.Updater.state.value
             val latest = up.latest?.takeIf { up.available }
             send(

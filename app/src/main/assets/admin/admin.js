@@ -90,6 +90,11 @@ async function refreshStatus() {
     [s.permissions.dpad, 'Remote keys', s.permissions.dpad ? 'D-pad and OK work' : 'Needs Android 13 and the accessibility service'],
   ];
   renderHealth($('#health'), health);
+  // Without the accessibility service, only media, volume and Home work from here.
+  const noA11y = !s.permissions.dpad;
+  $('.dpad')?.classList.toggle('off', noA11y);
+  $$('.keys [data-key="back"]').forEach((b) => b.classList.toggle('off', !s.permissions.accessibility));
+  $('.dpad')?.setAttribute('title', noA11y ? 'Needs the accessibility service (Android 13 or newer)' : '');
   renderHealth($('#perms'), (s.permission_list || []).map((p) => [p.granted, p.title, p.granted ? p.unlocks : `${p.unlocks} To turn it on: open setup on the TV, or run ${p.adb}`]));
   $('#device-line').textContent = `${s.device.model}, Android ${s.device.android}, app ${s.device.app_version}, ${s.device.ip || 'no network'}`;
   $('#token-line').textContent = s.ha.token

@@ -168,6 +168,13 @@ object CommandRouter {
     /** Helper so other components can start activities from a non-activity context. */
     fun startActivity(context: Context, intent: Intent) {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (uk.co.tsasystems.tvhub.access.HubAccessibilityService.instance == null &&
+            !android.provider.Settings.canDrawOverlays(context) &&
+            uk.co.tsasystems.tvhub.core.DeviceState.foregroundPackage.value != context.packageName
+        ) {
+            // Android blocks most activity starts from the background unless one of these is granted.
+            Log.w(TAG, "Opening screens from the background needs the accessibility service or 'Display over other apps'; trying anyway")
+        }
         try {
             context.startActivity(intent)
         } catch (e: Exception) {

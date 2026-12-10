@@ -81,6 +81,16 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon testReleaseUnitTest assembleRelease
+          # Every 64-bit native library must be aligned for 16 KB pages.
+          READELF=$(ls "$ANDROID_HOME"/ndk/*/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf | tail -1)
+          mkdir -p /tmp/apk && unzip -o -q app/build/outputs/apk/release/app-release.apk 'lib/*' -d /tmp/apk
+          bad=0
+          for so in /tmp/apk/lib/arm64-v8a/*.so /tmp/apk/lib/x86_64/*.so; do
+            align=$("$READELF" -lW "$so" | awk '$1=="LOAD"{print $NF}' | sort -u | head -1)
+            echo "$(basename "$(dirname "$so")")/$(basename "$so"): $align"
+            [ "$((align))" -ge 16384 ] || bad=1
+          done
+          [ "$bad" = 0 ] || { echo "::error::A native library isn't 16 KB aligned"; exit 1; }
           APK="ha-tv-hub-${TVHUB_VERSION_NAME}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK"
           SHA=$(sha256sum "$APK" | cut -d' ' -f1)

@@ -116,7 +116,8 @@ dependencies {
     implementation("org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5")
     implementation("org.nanohttpd:nanohttpd:2.3.1")
     implementation("com.google.zxing:core:3.5.3")
-    implementation("org.tensorflow:tensorflow-lite:2.16.1")
+    // LiteRT (TensorFlow Lite's successor): same Interpreter API, native libraries aligned for 16 KB pages.
+    implementation("com.google.ai.edge.litert:litert:1.4.1")
     implementation("org.bouncycastle:bcprov-jdk18on:1.79")
     testImplementation("junit:junit:4.13.2")
 }

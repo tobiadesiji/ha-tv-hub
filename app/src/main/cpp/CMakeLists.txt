@@ -12,3 +12,6 @@ target_include_directories(microfrontend PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${C
 target_compile_definitions(microfrontend PRIVATE FIXED_POINT=16)
 target_compile_options(microfrontend PRIVATE -O2 -fvisibility=hidden)
 target_link_libraries(microfrontend log)
+
+# Android 15+ devices may use 16 KB memory pages (required for TV apps on Google Play from August 2026).
+target_link_options(microfrontend PRIVATE "-Wl,-z,max-page-size=16384")
