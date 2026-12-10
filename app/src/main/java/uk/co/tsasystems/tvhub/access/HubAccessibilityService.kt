@@ -2,6 +2,9 @@ package uk.co.tsasystems.tvhub.access
 
 import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
+import android.graphics.Bitmap
+import android.os.Build
+import android.view.Display
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import uk.co.tsasystems.tvhub.core.DeviceState
@@ -59,6 +62,31 @@ class HubAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() {}
+
+    /** Captures the screen (Android 11+). Protected video (DRM) comes out black. */
+    fun screenshot(callback: (Bitmap?) -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            callback(null)
+            return
+        }
+        try {
+            takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+                override fun onSuccess(result: ScreenshotResult) {
+                    val buffer = result.hardwareBuffer
+                    val bitmap = try {
+                        Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false)
+                    } finally {
+                        buffer.close()
+                    }
+                    callback(bitmap)
+                }
+
+                override fun onFailure(errorCode: Int) = callback(null)
+            })
+        } catch (e: Exception) {
+            callback(null)
+        }
+    }
 
     override fun onDestroy() {
         instance = null

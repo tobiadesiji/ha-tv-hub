@@ -1,0 +1,493 @@
+// HA TV Hub remote admin. Talks only to the TV's /api endpoints.
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+const ICONS = {
+  up: '<svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg>',
+  down: '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
+  remove: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+};
+
+// ------------------------------------------------------------------ api
+
+async function api(path, body) {
+  const opts = body === undefined
+    ? { credentials: 'same-origin' }
+    : { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-TVHub': '1' }, body: JSON.stringify(body) };
+  const res = await fetch(`/api/${path}`, opts);
+  if (res.status === 401) { showSignIn(); throw new Error('Sign in first'); }
+  const type = res.headers.get('content-type') || '';
+  const data = type.includes('json') ? await res.json() : await res.text();
+  if (!res.ok) throw new Error((data && data.error) || `The TV answered ${res.status}`);
+  return data;
+}
+
+function toast(text, error = false) {
+  const t = $('#toast');
+  t.textContent = text;
+  t.classList.toggle('error', error);
+  t.classList.add('show');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+const command = (cmd) => api('command', cmd).catch((e) => toast(e.message, true));
+const sendKey = (key) => api('key', { key }).catch((e) => toast(e.message, true));
+
+function showSignIn() {
+  $('#app').hidden = true;
+  $('#signin').hidden = false;
+}
+
+// ------------------------------------------------------------------ navigation
+
+const pages = { now: initNow, home: initHome, screensaver: initScreensaver, popups: initPopups, device: initDevice, logs: loadLogs };
+const started = new Set();
+
+function route() {
+  const name = (location.hash || '#now').slice(1);
+  const page = pages[name] ? name : 'now';
+  $$('.page').forEach((p) => p.classList.toggle('active', p.dataset.page === page));
+  $$('.rail a[data-page]').forEach((a) => {
+    const on = a.dataset.page === page;
+    a.classList.toggle('active', on);
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+  if (!started.has(page) || page === 'logs') {
+    started.add(page);
+    Promise.resolve(pages[page]()).catch((e) => {
+      started.delete(page);
+      toast(e.message, true);
+    });
+  }
+  live.update();
+}
+
+// ------------------------------------------------------------------ status
+
+let status = null;
+
+async function refreshStatus() {
+  try {
+    status = await api('status');
+  } catch { return; }
+  const s = status;
+  $('#rail-name').textContent = s.device.name.replace(/ TV Hub$/, '');
+  $('#user-name').textContent = s.user;
+  document.title = `${s.device.name.replace(/ TV Hub$/, '')} · HA TV Hub`;
+  $('#rail-led').classList.toggle('on', s.state.screen);
+  $('#screen-led').classList.toggle('on', s.state.screen);
+  $('#now-app').textContent = s.state.screensaver ? 'Screensaver' : (s.state.screen ? (s.state.foreground_label || 'Home screen') : 'Screen off');
+  $('#shot-empty').hidden = s.permissions.screenshots;
+
+  const health = [
+    [s.ha.token, 'Home Assistant', s.ha.token ? s.ha.url : 'Not signed in: show the pairing code from Device'],
+    [s.links.esphome ? s.links.esphome_clients > 0 : s.links.mqtt_connected,
+      s.links.esphome ? 'ESPHome' : 'MQTT',
+      s.links.esphome ? (s.links.esphome_clients > 0 ? 'Home Assistant is connected' : 'Waiting for Home Assistant to connect') : (s.links.mqtt_connected ? 'Connected to the broker' : 'Not connected')],
+    [s.permissions.accessibility, 'Accessibility service', s.permissions.accessibility ? 'Home button, remote keys and live view' : 'Off: run the setup script again'],
+    [s.permissions.dpad, 'Remote keys', s.permissions.dpad ? 'D-pad and OK work' : 'Needs Android 13 and the accessibility service'],
+  ];
+  renderHealth($('#health'), health);
+  renderHealth($('#perms'), [
+    [s.permissions.accessibility, 'Accessibility service', 'Home button, foreground app, pop-ups, remote keys'],
+    [s.permissions.overlay, 'Display over other apps', 'Fallback for pop-ups'],
+    [s.permissions.usage_access, 'Usage access', 'Fallback for the foreground app'],
+    [s.permissions.screenshots, 'Screen capture', 'Live view on this page (Android 11+)'],
+  ]);
+  $('#device-line').textContent = `${s.device.model}, Android ${s.device.android}, app ${s.device.app_version}, ${s.device.ip || 'no network'}`;
+  $('#token-line').textContent = s.ha.token
+    ? 'This TV has its own Home Assistant token. Revoke it any time in your HA profile under Security.'
+    : 'This TV has no Home Assistant token. Show the pairing code and scan it with your phone.';
+}
+
+function renderHealth(ul, items) {
+  ul.innerHTML = '';
+  for (const [ok, title, detail] of items) {
+    const li = document.createElement('li');
+    li.innerHTML = `<span class="mark ${ok ? 'ok' : 'bad'}"></span><span><span class="t"></span><small></small></span>`;
+    $('.t', li).textContent = title;
+    $('small', li).textContent = detail;
+    ul.append(li);
+  }
+}
+
+// ------------------------------------------------------------------ live view
+
+const live = {
+  timer: null,
+  busy: false,
+  url: null,
+  update() {
+    const want = $('#live').checked && !document.hidden && $('.page.active')?.dataset.page === 'now';
+    if (want && !this.timer) { this.tick(); this.timer = setInterval(() => this.tick(), 1500); }
+    if (!want && this.timer) { clearInterval(this.timer); this.timer = null; }
+  },
+  async tick() {
+    if (this.busy || status?.permissions?.screenshots === false) return;
+    this.busy = true;
+    try {
+      const res = await fetch(`/api/screenshot?w=1280&t=${Date.now()}`, { credentials: 'same-origin' });
+      if (res.status === 401) { showSignIn(); return; }
+      if (res.ok) {
+        const url = URL.createObjectURL(await res.blob());
+        $('#shot').src = url;
+        if (this.url) URL.revokeObjectURL(this.url);
+        this.url = url;
+      }
+    } catch { /* the next tick tries again */ } finally { this.busy = false; }
+  },
+};
+
+// ------------------------------------------------------------------ apps & entities
+
+let appsCache = null;
+async function getApps(force = false) {
+  if (!appsCache || force) appsCache = await api('apps');
+  return appsCache;
+}
+const iconUrl = (pkg) => `/api/apps/icon?pkg=${encodeURIComponent(pkg)}`;
+
+let entitiesLoaded = false;
+async function loadEntities() {
+  if (entitiesLoaded) return;
+  entitiesLoaded = true;
+  try {
+    const list = await api('ha/entities');
+    $('#entities').innerHTML = list.map((e) => `<option value="${esc(e.entity_id)}">${esc(e.name)}</option>`).join('');
+  } catch { entitiesLoaded = false; }
+}
+
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ------------------------------------------------------------------ Now page
+
+function initNow() {
+  $$('[data-key]').forEach((b) => b.addEventListener('click', () => sendKey(b.dataset.key)));
+  $('#live').addEventListener('change', () => live.update());
+  $('#type-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const text = $('#type-text').value;
+    if (!text) return;
+    try {
+      await api('text', { text });
+      toast('Sent to the TV');
+      $('#type-text').value = '';
+    } catch (err) { toast(err.message, true); }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if ($('.page.active')?.dataset.page !== 'now') return;
+    if (e.target.closest('input, select, textarea')) return;
+    const map = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'select', Backspace: 'back', Escape: 'back', ' ': 'play_pause' };
+    if (map[e.key]) { e.preventDefault(); sendKey(map[e.key]); }
+  });
+
+  getApps().then((apps) => {
+    const strip = $('#app-launch');
+    for (const a of apps.filter((x) => !x.hidden).sort((x, y) => Number(y.pinned) - Number(x.pinned))) {
+      const b = document.createElement('button');
+      b.innerHTML = `<img loading="lazy" alt=""><span></span>`;
+      $('img', b).src = iconUrl(a.package);
+      $('span', b).textContent = a.label;
+      b.addEventListener('click', () => command({ action: 'launch_app', package: a.package }).then(() => toast(`Opening ${a.label}`)));
+      strip.append(b);
+    }
+  }).catch((e) => toast(e.message, true));
+}
+
+// ------------------------------------------------------------------ Home screen editor
+
+let layout = null;
+
+async function initHome() {
+  loadEntities();
+  const [cfg, apps] = await Promise.all([api('launcher'), getApps(true)]);
+  layout = {
+    title: cfg.title || '',
+    weather_entity: cfg.weather_entity || '',
+    tiles: cfg.tiles || [],
+    dashboards: cfg.dashboards || [],
+    pinned_apps: cfg.pinned_apps || [],
+    hidden_apps: cfg.hidden_apps || [],
+  };
+  $('#l-title').value = layout.title;
+  $('#l-weather').value = layout.weather_entity;
+  renderTiles();
+  renderDashboards();
+  renderApps(apps);
+
+  $('#add-tile').addEventListener('click', () => { layout.tiles.push({ entity: '', name: '', icon: '' }); renderTiles(true); });
+  $('#add-dash').addEventListener('click', () => { layout.dashboards.push({ name: '', path: '/lovelace/' }); renderDashboards(true); });
+  $('#save-home').addEventListener('click', saveHome);
+}
+
+function moveItem(list, i, d) {
+  const j = i + d;
+  if (j < 0 || j >= list.length) return;
+  [list[i], list[j]] = [list[j], list[i]];
+}
+
+function tools(list, i, rerender) {
+  const box = document.createElement('div');
+  box.className = 'row-tools';
+  for (const [name, label, fn] of [
+    ['up', 'Move up', () => moveItem(list, i, -1)],
+    ['down', 'Move down', () => moveItem(list, i, 1)],
+    ['remove', 'Remove', () => list.splice(i, 1)],
+  ]) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'icon-btn';
+    b.setAttribute('aria-label', label);
+    b.innerHTML = ICONS[name];
+    b.addEventListener('click', () => { fn(); rerender(); });
+    box.append(b);
+  }
+  return box;
+}
+
+function input(value, placeholder, onInput, extra = {}) {
+  const el = document.createElement('input');
+  el.value = value || '';
+  el.placeholder = placeholder;
+  Object.assign(el, extra);
+  el.addEventListener('input', () => onInput(el.value));
+  return el;
+}
+
+function renderTiles(focusLast = false) {
+  const box = $('#l-tiles');
+  box.innerHTML = '';
+  layout.tiles.forEach((t, i) => {
+    const row = document.createElement('div');
+    row.className = 'row tile';
+    const icon = input(t.icon, '💡', (v) => (t.icon = v), { className: 'icon', ariaLabel: 'Icon' });
+    const ent = input(t.entity, 'light.living_room', (v) => (t.entity = v));
+    ent.setAttribute('list', 'entities');
+    ent.setAttribute('aria-label', 'Entity');
+    const name = input(t.name, 'Name on the TV (optional)', (v) => (t.name = v), { className: 'name-input' });
+    name.setAttribute('aria-label', 'Name');
+    row.append(icon, ent, name, tools(layout.tiles, i, renderTiles));
+    box.append(row);
+  });
+  if (!layout.tiles.length) box.innerHTML = '<p class="sub">No tiles yet. Add lights, heating, scenes or scripts.</p>';
+  if (focusLast) $$('.row.tile input[list]', box).pop()?.focus();
+}
+
+function renderDashboards(focusLast = false) {
+  const box = $('#l-dash');
+  box.innerHTML = '';
+  layout.dashboards.forEach((d, i) => {
+    const row = document.createElement('div');
+    row.className = 'row dash';
+    const name = input(d.name, 'Name', (v) => (d.name = v));
+    const path = input(d.path, '/lovelace/living-room', (v) => (d.path = v));
+    name.setAttribute('aria-label', 'Dashboard name');
+    path.setAttribute('aria-label', 'Dashboard path');
+    row.append(name, path, tools(layout.dashboards, i, renderDashboards));
+    box.append(row);
+  });
+  if (!layout.dashboards.length) box.innerHTML = '<p class="sub">No dashboards yet.</p>';
+  if (focusLast) $$('.row.dash input', box).at(-2)?.focus();
+}
+
+function renderApps(apps) {
+  const byPkg = Object.fromEntries(apps.map((a) => [a.package, a]));
+  // Favourites, in order
+  const fav = $('#l-fav');
+  fav.innerHTML = '';
+  layout.pinned_apps = layout.pinned_apps.filter((p) => byPkg[p]);
+  layout.pinned_apps.forEach((pkg, i) => {
+    const row = document.createElement('div');
+    row.className = 'row fav';
+    row.innerHTML = '<img alt=""><span></span>';
+    $('img', row).src = iconUrl(pkg);
+    $('span', row).textContent = byPkg[pkg].label;
+    row.append(tools(layout.pinned_apps, i, () => renderApps(apps)));
+    fav.append(row);
+  });
+
+  const grid = $('#l-apps');
+  grid.innerHTML = '';
+  for (const a of apps) {
+    const pinned = layout.pinned_apps.includes(a.package);
+    const hidden = layout.hidden_apps.includes(a.package);
+    const tile = document.createElement('div');
+    tile.className = 'app-tile' + (hidden ? ' hidden-app' : '');
+    tile.innerHTML = `<img loading="lazy" alt=""><div class="name"></div><div class="flags">
+      <button type="button" aria-pressed="${pinned}">Favourite</button><button type="button" aria-pressed="${hidden}">Hide</button></div>`;
+    $('img', tile).src = iconUrl(a.package);
+    $('.name', tile).textContent = a.label;
+    const [favBtn, hideBtn] = $$('.flags button', tile);
+    favBtn.addEventListener('click', () => {
+      toggle(layout.pinned_apps, a.package);
+      if (layout.pinned_apps.includes(a.package)) remove(layout.hidden_apps, a.package);
+      renderApps(apps);
+    });
+    hideBtn.addEventListener('click', () => {
+      toggle(layout.hidden_apps, a.package);
+      if (layout.hidden_apps.includes(a.package)) remove(layout.pinned_apps, a.package);
+      renderApps(apps);
+    });
+    grid.append(tile);
+  }
+}
+
+const remove = (list, v) => { const i = list.indexOf(v); if (i >= 0) list.splice(i, 1); };
+const toggle = (list, v) => (list.includes(v) ? remove(list, v) : list.push(v));
+
+async function saveHome() {
+  layout.title = $('#l-title').value.trim();
+  layout.weather_entity = $('#l-weather').value.trim();
+  const clean = {
+    ...layout,
+    tiles: layout.tiles.filter((t) => t.entity.trim()).map((t) => ({ entity: t.entity.trim(), name: t.name?.trim() || undefined, icon: t.icon?.trim() || undefined })),
+    dashboards: layout.dashboards.filter((d) => d.path.trim()).map((d) => ({ name: d.name.trim() || d.path.trim(), path: d.path.trim() })),
+  };
+  try {
+    await api('launcher', clean);
+    $('#home-status').textContent = 'Saved. The TV shows the new home screen now.';
+    toast('Home screen saved');
+  } catch (e) { toast(e.message, true); }
+}
+
+// ------------------------------------------------------------------ Screensaver
+
+async function initScreensaver() {
+  loadEntities();
+  const s = await api('settings');
+  const mode = s.screensaver_mode || 'clock';
+  $$('#ss-mode input').forEach((r) => { r.checked = r.value === mode; r.addEventListener('change', ssMode); });
+  $('#ss-url').value = s.screensaver_url || '';
+  $('#ss-weather').value = s.weather_entity || '';
+  ssMode();
+  $('#save-ss').addEventListener('click', async () => {
+    try {
+      await api('settings', {
+        screensaver_mode: $('#ss-mode input:checked').value,
+        screensaver_url: $('#ss-url').value.trim(),
+        weather_entity: $('#ss-weather').value.trim(),
+      });
+      $('#ss-status').textContent = 'Saved. Use preview to see it on the TV.';
+      toast('Screensaver saved');
+    } catch (e) { toast(e.message, true); }
+  });
+}
+
+function ssMode() {
+  const mode = $('#ss-mode input:checked')?.value;
+  $('#ss-url-wrap').hidden = mode === 'clock';
+  $('#ss-url').placeholder = mode === 'dashboard' ? '/lovelace/xmas' : 'https://…';
+}
+
+// ------------------------------------------------------------------ Pop-ups
+
+async function initPopups() {
+  const s = await api('settings');
+  $('#cam-template').value = s.camera_url_template || '';
+  $('#notify-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    command({ action: 'notify', title: f.get('title'), message: f.get('message'), duration: Number(f.get('duration')), position: f.get('position') })
+      .then(() => toast('Shown on the TV'));
+  });
+  $('#camera-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    command({ action: 'camera', stream: f.get('stream'), title: f.get('title'), size: f.get('size'), duration: Number(f.get('duration')) })
+      .then(() => toast('Camera opening on the TV'));
+  });
+  $('#save-cam').addEventListener('click', async () => {
+    try {
+      await api('settings', { camera_url_template: $('#cam-template').value.trim() });
+      $('#cam-status').textContent = 'Saved.';
+      toast('Camera template saved');
+    } catch (e) { toast(e.message, true); }
+  });
+}
+
+// ------------------------------------------------------------------ Device
+
+const DEVICE_FIELDS = ['device_name', 'ha_url', 'integration', 'home_override', 'admin_port', 'mqtt_host', 'mqtt_port', 'mqtt_user'];
+
+async function initDevice() {
+  const s = await api('settings');
+  for (const k of DEVICE_FIELDS) { const el = $(`#s-${k}`); if (el) el.value = s[k] ?? ''; }
+  $('#s-mqtt_pass').placeholder = s.mqtt_pass_set ? 'Unchanged' : 'Not set';
+
+  $('#save-dev').addEventListener('click', async () => {
+    const body = {};
+    for (const k of DEVICE_FIELDS) body[k] = $(`#s-${k}`).value.trim();
+    const pass = $('#s-mqtt_pass').value;
+    if (pass) body.mqtt_pass = pass;
+    const portChanged = String(s.admin_port) !== body.admin_port;
+    try {
+      await api('settings', body);
+      $('#s-mqtt_pass').value = '';
+      $('#dev-status').textContent = portChanged
+        ? `Saved. The admin page moves to port ${body.admin_port}.`
+        : 'Saved.';
+      toast('Device settings saved');
+      if (portChanged && Number(body.admin_port) > 0) {
+        setTimeout(() => { location.port = body.admin_port; }, 1500);
+      }
+      refreshStatus();
+    } catch (e) { toast(e.message, true); }
+  });
+
+  $('#import').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      await api('import', JSON.parse(await file.text()));
+      toast('Settings restored');
+      started.clear();
+    } catch (err) { toast(err.message || 'That file is not an HA TV Hub backup', true); }
+    e.target.value = '';
+  });
+}
+
+// ------------------------------------------------------------------ Logs
+
+let logText = '';
+async function loadLogs() {
+  if (!loadLogs.bound) {
+    loadLogs.bound = true;
+    $('#refresh-logs').addEventListener('click', loadLogs);
+    $('#log-filter').addEventListener('input', showLogs);
+  }
+  try {
+    logText = await api('logs');
+    showLogs();
+  } catch (e) { toast(e.message, true); }
+}
+
+function showLogs() {
+  const f = $('#log-filter').value.toLowerCase();
+  const lines = logText.split('\n').filter((l) => !f || l.toLowerCase().includes(f));
+  const pre = $('#logs');
+  pre.textContent = lines.join('\n') || 'No log lines yet.';
+  pre.scrollTop = pre.scrollHeight;
+}
+
+// ------------------------------------------------------------------ start
+
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-cmd]');
+  if (!b) return;
+  command(JSON.parse(b.dataset.cmd)).then(() => toast('Sent to the TV'));
+});
+document.addEventListener('visibilitychange', () => live.update());
+window.addEventListener('hashchange', route);
+
+(async function start() {
+  try {
+    await api('session');
+  } catch { return; }
+  $('#signin').hidden = true;
+  $('#app').hidden = false;
+  await refreshStatus();
+  setInterval(refreshStatus, 5000);
+  route();
+})();

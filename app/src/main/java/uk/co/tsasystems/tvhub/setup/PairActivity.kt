@@ -142,14 +142,7 @@ class PairActivity : ComponentActivity() {
         PairingState.status.value = "Couldn't start the pairing server"
     }
 
-    private fun localIp(): String? {
-        val cm = getSystemService(ConnectivityManager::class.java) ?: return null
-        val lp = cm.getLinkProperties(cm.activeNetwork) ?: return null
-        return lp.linkAddresses
-            .map { it.address }
-            .firstOrNull { it is Inet4Address && !it.isLoopbackAddress }
-            ?.hostAddress
-    }
+    private fun localIp(): String? = uk.co.tsasystems.tvhub.core.Net.localIp(this)
 
     private fun qrBitmap(text: String, size: Int): Bitmap {
         val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, mapOf(EncodeHintType.MARGIN to 0))

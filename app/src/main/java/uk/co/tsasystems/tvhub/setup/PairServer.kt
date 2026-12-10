@@ -6,21 +6,14 @@ import fi.iki.elonen.NanoHTTPD.IHTTPSession
 import fi.iki.elonen.NanoHTTPD.Method
 import fi.iki.elonen.NanoHTTPD.Response
 import kotlinx.coroutines.flow.MutableStateFlow
-import okhttp3.FormBody
-import okhttp3.Request
-import okhttp3.Response as OkResponse
-import okhttp3.WebSocket
-import okhttp3.WebSocketListener
 import org.json.JSONObject
 import uk.co.tsasystems.tvhub.core.DeviceState
 import uk.co.tsasystems.tvhub.core.Prefs
-import uk.co.tsasystems.tvhub.ha.HaApi
+import uk.co.tsasystems.tvhub.ha.HaAuth
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 /** What the pairing screen on the TV shows. */
 object PairingState {
@@ -95,8 +88,7 @@ class PairServer(port: Int, private val selfBase: String, private val code: Stri
         val url = (p["ha_url"] ?: "").trim().trimEnd('/')
         require(url.startsWith("http://") || url.startsWith("https://")) { "The address must start with http:// or https://" }
         Prefs.haUrl = url
-        val authorize = "$url/auth/authorize?response_type=code" +
-            "&client_id=${enc(clientId)}&redirect_uri=${enc(redirectUri)}&state=${enc(code)}"
+        val authorize = HaAuth.authorizeUrl(url, clientId, redirectUri, code)
         PairingState.status.value = "Signing in on your phone…"
         // A plain page that sends the browser on with a GET. (A 307 redirect after a form POST makes the
         // browser POST to HA's sign-in page, which answers 405.)
@@ -196,77 +188,13 @@ class PairServer(port: Int, private val selfBase: String, private val code: Stri
 
     /** Swaps the sign-in code for a session, creates a long-lived token, then ends the session. */
     private fun createToken(authCode: String): String {
-        val tokenResp = HaApi.http.newCall(
-            Request.Builder()
-                .url("${Prefs.haUrl}/auth/token")
-                .post(
-                    FormBody.Builder()
-                        .add("grant_type", "authorization_code")
-                        .add("code", authCode)
-                        .add("client_id", clientId)
-                        .build()
-                )
-                .build()
-        ).execute().use { r ->
-            val body = r.body?.string() ?: ""
-            require(r.isSuccessful) { "Home Assistant rejected the sign-in (${r.code}): $body" }
-            JSONObject(body)
+        val session = HaAuth.exchange(authCode, clientId)
+        try {
+            val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.UK).format(Date())
+            return HaAuth.createLongLivedToken(session.accessToken, "HA TV Hub · ${Prefs.deviceName} · $stamp")
+        } finally {
+            HaAuth.revoke(session.refreshToken)
         }
-        val access = tokenResp.getString("access_token")
-        val refresh = tokenResp.optString("refresh_token")
-
-        val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.UK).format(Date())
-        val longLived = longLivedToken(access, "HA TV Hub · ${Prefs.deviceName} · $stamp")
-
-        // The long-lived token is all the TV needs; end the short sign-in session.
-        if (refresh.isNotBlank()) runCatching {
-            HaApi.http.newCall(
-                Request.Builder()
-                    .url("${Prefs.haUrl}/auth/revoke")
-                    .post(FormBody.Builder().add("token", refresh).build())
-                    .build()
-            ).execute().close()
-        }
-        return longLived
-    }
-
-    private fun longLivedToken(accessToken: String, name: String): String {
-        val latch = CountDownLatch(1)
-        var result: String? = null
-        var error: String? = null
-        val ws = HaApi.http.newWebSocket(
-            Request.Builder().url(Prefs.haUrl.replaceFirst("http", "ws") + "/api/websocket").build(),
-            object : WebSocketListener() {
-                override fun onMessage(webSocket: WebSocket, text: String) {
-                    val m = JSONObject(text)
-                    when (m.optString("type")) {
-                        "auth_required" -> webSocket.send(JSONObject().put("type", "auth").put("access_token", accessToken).toString())
-                        "auth_ok" -> webSocket.send(
-                            JSONObject()
-                                .put("id", 1)
-                                .put("type", "auth/long_lived_access_token")
-                                .put("client_name", name)
-                                .put("lifespan", 3650)
-                                .toString()
-                        )
-                        "auth_invalid" -> { error = "Sign-in session was refused"; latch.countDown() }
-                        "result" -> {
-                            if (m.optBoolean("success")) result = m.optString("result")
-                            else error = m.optJSONObject("error")?.optString("message") ?: "Token creation failed"
-                            latch.countDown()
-                        }
-                    }
-                }
-
-                override fun onFailure(webSocket: WebSocket, t: Throwable, response: OkResponse?) {
-                    error = t.message ?: "Couldn't reach Home Assistant"
-                    latch.countDown()
-                }
-            },
-        )
-        latch.await(20, TimeUnit.SECONDS)
-        ws.close(1000, null)
-        return result?.takeIf { it.isNotBlank() } ?: throw IllegalStateException(error ?: "Timed out creating the token")
     }
 
     // ------------------------------------------------------------------ helpers

@@ -31,12 +31,13 @@ object Prefs {
     const val HOME_OVERRIDE = "home_override"
     const val LAUNCHER_CONFIG_JSON = "launcher_config_json"
     const val INTEGRATION = "integration"
+    const val ADMIN_PORT = "admin_port"
 
     /** Keys that can be provisioned/edited (string form). */
     val EDITABLE_KEYS = listOf(
         HA_URL, HA_TOKEN, MQTT_HOST, MQTT_PORT, MQTT_USER, MQTT_PASS, MQTT_TLS,
         DEVICE_NAME, NODE_ID, CAMERA_URL_TEMPLATE, LAUNCHER_CONFIG_URL,
-        SCREENSAVER_MODE, SCREENSAVER_URL, WEATHER_ENTITY, HOME_OVERRIDE, INTEGRATION,
+        SCREENSAVER_MODE, SCREENSAVER_URL, WEATHER_ENTITY, HOME_OVERRIDE, INTEGRATION, ADMIN_PORT,
     )
 
     private lateinit var sp: SharedPreferences
@@ -146,6 +147,23 @@ object Prefs {
     var integration: String
         get() = str(INTEGRATION).trim().lowercase().ifBlank { if (mqttUser.isBlank()) "esphome" else "both" }
         set(v) = put(INTEGRATION, v.trim().lowercase())
+
+    /** Remote admin web page port; 0 turns it off. */
+    val adminPort: Int get() = str(ADMIN_PORT, "8124").toIntOrNull() ?: 8124
+
+    /** The value in use for a setting, defaults included (for display). */
+    fun effective(key: String): String = when (key) {
+        NODE_ID -> nodeId
+        MQTT_PORT -> mqttPort.toString()
+        HOME_OVERRIDE -> homeOverride.toString()
+        SCREENSAVER_MODE -> screensaverMode
+        INTEGRATION -> integration
+        DEVICE_NAME -> deviceName
+        CAMERA_URL_TEMPLATE -> cameraUrlTemplate
+        ADMIN_PORT -> adminPort.toString()
+        MQTT_TLS -> mqttTls.toString()
+        else -> getRaw(key)
+    }
 
     val esphomeEnabled: Boolean get() = integration in setOf("esphome", "both")
     val mqttEnabled: Boolean get() = integration in setOf("mqtt", "both")

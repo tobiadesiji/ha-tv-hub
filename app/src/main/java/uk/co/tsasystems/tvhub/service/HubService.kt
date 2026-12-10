@@ -33,6 +33,7 @@ import uk.co.tsasystems.tvhub.core.DeviceState
 import uk.co.tsasystems.tvhub.core.LauncherConfigStore
 import uk.co.tsasystems.tvhub.core.Prefs
 import uk.co.tsasystems.tvhub.ha.HaApi
+import uk.co.tsasystems.tvhub.admin.AdminServer
 import uk.co.tsasystems.tvhub.esphome.EspHomeServer
 import uk.co.tsasystems.tvhub.mqtt.MqttBridge
 import kotlin.math.roundToInt
@@ -62,6 +63,7 @@ class HubService : LifecycleService() {
 
     private var bridge: MqttBridge? = null
     private var esphome: EspHomeServer? = null
+    private var admin: AdminServer? = null
     private var pollJob: Job? = null
 
     private val screenReceiver = object : BroadcastReceiver() {
@@ -85,15 +87,21 @@ class HubService : LifecycleService() {
 
         startBridge()
         startEspHome()
+        startAdmin()
 
         // Restart the bridge when connection settings change.
         lifecycleScope.launch {
             Prefs.changes
-                .filter { it in setOf(Prefs.MQTT_HOST, Prefs.MQTT_PORT, Prefs.MQTT_USER, Prefs.MQTT_PASS, Prefs.MQTT_TLS, Prefs.NODE_ID, Prefs.DEVICE_NAME, Prefs.HA_URL, Prefs.INTEGRATION) }
+                .filter { it in setOf(Prefs.MQTT_HOST, Prefs.MQTT_PORT, Prefs.MQTT_USER, Prefs.MQTT_PASS, Prefs.MQTT_TLS, Prefs.NODE_ID, Prefs.DEVICE_NAME, Prefs.HA_URL, Prefs.INTEGRATION, Prefs.ADMIN_PORT) }
                 .debounce(1500)
                 .collect {
                     restartBridge()
                     restartEspHome()
+                    if (admin?.listeningPort != Prefs.adminPort) {
+                        admin?.stopServer()
+                        admin = null
+                        startAdmin()
+                    }
                 }
         }
 
@@ -138,6 +146,8 @@ class HubService : LifecycleService() {
         runCatching { unregisterReceiver(screenReceiver) }
         esphome?.stop()
         esphome = null
+        admin?.stopServer()
+        admin = null
         bridge?.stop()
         bridge = null
         super.onDestroy()
@@ -163,6 +173,16 @@ class HubService : LifecycleService() {
 
     private fun startBridge() {
         bridge = MqttBridge(applicationContext, lifecycleScope).also { it.start() }
+    }
+
+    private fun startAdmin() {
+        val port = Prefs.adminPort
+        if (port <= 0) return
+        try {
+            admin = AdminServer(applicationContext, port).also { it.startServer() }
+        } catch (e: Exception) {
+            Log.w(TAG, "Admin page couldn't start on port $port: ${e.message}")
+        }
     }
 
     private fun startEspHome() {

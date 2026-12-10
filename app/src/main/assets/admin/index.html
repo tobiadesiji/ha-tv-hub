@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1b1815">
+  <title>HA TV Hub</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+  <link rel="stylesheet" href="/static/admin.css">
+</head>
+<body>
+  <div id="signin" class="signin" hidden>
+    <div class="signin-box">
+      <div class="led"></div>
+      <h1 class="plate">HA TV Hub</h1>
+      <p>Manage this TV from here. Sign in with a Home Assistant administrator account.</p>
+      <a class="btn primary" href="/auth/login">Sign in with Home Assistant</a>
+    </div>
+  </div>
+
+  <div id="app" class="app" hidden>
+    <nav class="rail" aria-label="Sections">
+      <div class="rail-brand"><span class="led" id="rail-led"></span><span id="rail-name" class="plate small">TV</span></div>
+      <a href="#now" data-page="now"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 20h8"/></svg><span>Now</span></a>
+      <a href="#home" data-page="home"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="6" rx="1.5"/><rect x="14" y="14" width="7" height="6" rx="1.5"/></svg><span>Home screen</span></a>
+      <a href="#screensaver" data-page="screensaver"><svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg><span>Screensaver</span></a>
+      <a href="#popups" data-page="popups"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><rect x="12" y="6.5" width="7" height="5" rx="1"/></svg><span>Pop-ups</span></a>
+      <a href="#device" data-page="device"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg><span>Device</span></a>
+      <a href="#logs" data-page="logs"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 10h14M5 14h9M5 18h6"/></svg><span>Logs</span></a>
+      <div class="rail-foot"><span id="user-name"></span><a href="/auth/logout" class="signout">Sign out</a></div>
+    </nav>
+
+    <main id="main">
+      <!-- Now: live screen + remote -->
+      <section class="page" data-page="now">
+        <div class="now">
+          <div class="screen-wrap">
+            <div class="tv">
+              <img id="shot" alt="What's on the TV now">
+              <div id="shot-empty" class="shot-empty">Live view appears here once the accessibility service is on.</div>
+            </div>
+            <div class="screen-bar">
+              <span class="now-app"><span class="led" id="screen-led"></span><span id="now-app">–</span></span>
+              <label class="switch"><input type="checkbox" id="live" checked><span>Live view</span></label>
+            </div>
+          </div>
+
+          <div class="remote" aria-label="Remote control">
+            <div class="dpad">
+              <button class="d up" data-key="up" aria-label="Up"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button>
+              <button class="d left" data-key="left" aria-label="Left"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
+              <button class="d ok" data-key="select" aria-label="OK">OK</button>
+              <button class="d right" data-key="right" aria-label="Right"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+              <button class="d down" data-key="down" aria-label="Down"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+            </div>
+            <div class="keys">
+              <button data-key="back">Back</button>
+              <button data-key="home">Home</button>
+              <button data-key="mute">Mute</button>
+              <button data-key="previous" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M7 6v12M18 6l-8 6 8 6z"/></svg></button>
+              <button data-key="play_pause" aria-label="Play or pause"><svg viewBox="0 0 24 24"><path d="M6 5l8 7-8 7zM16 5v14M20 5v14"/></svg></button>
+              <button data-key="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M17 6v12M6 6l8 6-8 6z"/></svg></button>
+            </div>
+            <div class="vol" role="group" aria-label="Volume">
+              <button data-key="volume_down" aria-label="Volume down"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+              <span>Volume</span>
+              <button data-key="volume_up" aria-label="Volume up"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button>
+            </div>
+            <form id="type-form" class="type-form">
+              <input id="type-text" placeholder="Type into the TV's search box" autocomplete="off">
+              <button class="btn">Send</button>
+            </form>
+            <p class="hint">Arrow keys, Enter and Backspace work too while this page is focused.</p>
+          </div>
+        </div>
+
+        <div class="split">
+          <div>
+            <h2>Open an app</h2>
+            <div id="app-launch" class="app-strip"></div>
+          </div>
+          <div>
+            <h2>Quick actions</h2>
+            <div class="actions">
+              <button class="btn" data-cmd='{"action":"screensaver","state":"on"}'>Start screensaver</button>
+              <button class="btn" data-cmd='{"action":"screensaver","state":"off"}'>Stop screensaver</button>
+              <button class="btn" data-cmd='{"action":"close_overlays"}'>Close pop-ups</button>
+              <button class="btn" data-cmd='{"action":"reload"}'>Reload web page</button>
+            </div>
+          </div>
+        </div>
+
+        <h2>Health</h2>
+        <ul id="health" class="health"></ul>
+      </section>
+
+      <!-- Home screen editor -->
+      <section class="page" data-page="home">
+        <header class="page-head">
+          <h1>Home screen</h1>
+          <p>What the TV shows when you press Home. Changes appear on the TV as soon as you save.</p>
+        </header>
+
+        <div class="field-row">
+          <label>Title<input id="l-title" placeholder="Living Room"></label>
+          <label>Weather<input id="l-weather" list="entities" placeholder="weather.home"></label>
+        </div>
+
+        <h2>Home Assistant tiles</h2>
+        <p class="sub">OK on the remote toggles a tile; holding OK opens its controls.</p>
+        <div id="l-tiles" class="rows"></div>
+        <button class="btn ghost" id="add-tile">Add tile</button>
+
+        <h2>Dashboards</h2>
+        <div id="l-dash" class="rows"></div>
+        <button class="btn ghost" id="add-dash">Add dashboard</button>
+
+        <h2>Apps</h2>
+        <p class="sub">Favourites appear first, in this order. Hidden apps stay installed but leave the home screen.</p>
+        <div id="l-fav" class="rows"></div>
+        <div id="l-apps" class="app-grid"></div>
+
+        <div class="savebar"><span id="home-status"></span><button class="btn primary" id="save-home">Save home screen</button></div>
+      </section>
+
+      <!-- Screensaver -->
+      <section class="page" data-page="screensaver">
+        <header class="page-head">
+          <h1>Screensaver</h1>
+          <p>Shows when the TV has been idle for its screensaver time, or when Home Assistant turns it on.</p>
+        </header>
+        <div class="choice" id="ss-mode">
+          <label><input type="radio" name="ss" value="clock"><span><b>Clock</b>Large time, date and weather that drift slowly to protect the panel.</span></label>
+          <label><input type="radio" name="ss" value="url"><span><b>Web page</b>Any page, such as a fireplace or photo frame.</span></label>
+          <label><input type="radio" name="ss" value="dashboard"><span><b>Home Assistant dashboard</b>Signed in automatically.</span></label>
+        </div>
+        <label class="wide" id="ss-url-wrap">Address<input id="ss-url" placeholder="https://… or /lovelace/xmas"></label>
+        <label class="wide">Weather on the clock<input id="ss-weather" list="entities" placeholder="weather.home"></label>
+        <div class="savebar"><span id="ss-status"></span>
+          <button class="btn" data-cmd='{"action":"screensaver","state":"on"}'>Preview on the TV</button>
+          <button class="btn primary" id="save-ss">Save screensaver</button>
+        </div>
+      </section>
+
+      <!-- Pop-ups -->
+      <section class="page" data-page="popups">
+        <header class="page-head">
+          <h1>Pop-ups</h1>
+          <p>Notifications and live cameras shown over whatever is playing. Automations send these too.</p>
+        </header>
+        <h2>Send a notification</h2>
+        <form id="notify-form" class="stack">
+          <div class="field-row">
+            <label>Title<input name="title" value="Front door"></label>
+            <label>Seconds on screen<input name="duration" type="number" min="0" value="10"></label>
+            <label>Position
+              <select name="position">
+                <option value="top_right">Top right</option><option value="top_left">Top left</option>
+                <option value="bottom_right">Bottom right</option><option value="bottom_left">Bottom left</option>
+                <option value="center">Centre</option>
+              </select>
+            </label>
+          </div>
+          <label class="wide">Message<input name="message" value="Someone is at the door"></label>
+          <div><button class="btn primary">Show on TV</button></div>
+        </form>
+
+        <h2>Show a camera</h2>
+        <form id="camera-form" class="stack">
+          <div class="field-row">
+            <label>go2rtc stream<input name="stream" value="Front_door_low"></label>
+            <label>Title<input name="title" value="Front door"></label>
+            <label>Size
+              <select name="size"><option>small</option><option selected>medium</option><option>large</option><option>full</option></select>
+            </label>
+            <label>Seconds<input name="duration" type="number" min="0" value="30"></label>
+          </div>
+          <div class="actions">
+            <button class="btn primary">Show camera</button>
+            <button class="btn" type="button" data-cmd='{"action":"close_camera"}'>Close camera</button>
+          </div>
+        </form>
+        <label class="wide">Camera address template<input id="cam-template" placeholder="rtsp://{ha_host}:8554/{stream}"></label>
+        <div class="savebar"><span id="cam-status"></span><button class="btn" id="save-cam">Save template</button></div>
+      </section>
+
+      <!-- Device -->
+      <section class="page" data-page="device">
+        <header class="page-head">
+          <h1>Device</h1>
+          <p id="device-line"></p>
+        </header>
+        <div class="field-row">
+          <label>TV name<input id="s-device_name"></label>
+          <label>Home Assistant address<input id="s-ha_url"></label>
+        </div>
+        <div class="field-row">
+          <label>Link to Home Assistant
+            <select id="s-integration">
+              <option value="esphome">ESPHome (recommended)</option>
+              <option value="mqtt">MQTT</option>
+              <option value="both">ESPHome and MQTT</option>
+            </select>
+          </label>
+          <label>Catch the Home button
+            <select id="s-home_override"><option value="true">Yes, open HA TV Hub</option><option value="false">No, use the TV's home screen</option></select>
+          </label>
+          <label>Admin page port<input id="s-admin_port" type="number" min="0"></label>
+        </div>
+        <details class="mqtt">
+          <summary>MQTT broker</summary>
+          <div class="field-row">
+            <label>Host<input id="s-mqtt_host" placeholder="Same as Home Assistant"></label>
+            <label>Port<input id="s-mqtt_port" type="number"></label>
+            <label>Username<input id="s-mqtt_user" autocomplete="off"></label>
+            <label>Password<input id="s-mqtt_pass" type="password" autocomplete="new-password" placeholder="Unchanged"></label>
+          </div>
+        </details>
+        <div class="savebar"><span id="dev-status"></span><button class="btn primary" id="save-dev">Save device settings</button></div>
+
+        <h2>Permissions</h2>
+        <ul id="perms" class="health"></ul>
+
+        <h2>Home Assistant sign-in</h2>
+        <p class="sub" id="token-line"></p>
+        <div class="actions">
+          <button class="btn" data-cmd='{"action":"pair"}'>Show pairing code on the TV</button>
+        </div>
+
+        <h2>Backup</h2>
+        <p class="sub">Copies settings and the home screen to another TV. Names and sign-ins stay with each TV.</p>
+        <div class="actions">
+          <a class="btn" href="/api/export" download="ha-tv-hub.json" id="export">Download settings</a>
+          <label class="btn file">Restore from file<input type="file" id="import" accept="application/json"></label>
+        </div>
+      </section>
+
+      <!-- Logs -->
+      <section class="page" data-page="logs">
+        <header class="page-head">
+          <h1>Logs</h1>
+          <p>The app's recent log. Useful when something on the TV doesn't respond.</p>
+        </header>
+        <div class="actions"><button class="btn" id="refresh-logs">Refresh</button><input id="log-filter" placeholder="Filter"></div>
+        <pre id="logs" class="logs"></pre>
+      </section>
+    </main>
+  </div>
+
+  <datalist id="entities"></datalist>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="/static/admin.js" type="module"></script>
+</body>
+</html>

@@ -100,6 +100,7 @@ class EspHomeServer(private val context: Context) {
     private val kDashboard = keyFor("dashboard")
     private val kOpenUrl = keyFor("open_url")
     private val kEvent = keyFor("notification_action")
+    private val kAdminUrl = keyFor("admin_url")
     private val extraButtons = listOf(
         Triple("reload", "Reload web view", "mdi:refresh"),
         Triple("close_overlays", "Close pop-ups", "mdi:close-box-multiple"),
@@ -212,6 +213,13 @@ class EspHomeServer(private val context: Context) {
     }
 
     // ------------------------------------------------------------------ state
+
+    val clientCount: Int get() = clients.size
+
+    /** Drops the HA connections so Home Assistant reconnects and re-reads the entity list. */
+    fun refreshEntities() {
+        clients.forEach { it.close() }
+    }
 
     /** Sends current states to every subscribed connection. */
     fun pushStates() {
@@ -382,9 +390,9 @@ class EspHomeServer(private val context: Context) {
             .string(6, Build.MODEL)
             .string(8, "tsasystems.ha_tv_hub")
             .string(9, BuildConfig.VERSION_NAME)
+            .uint32(10, Prefs.adminPort.coerceAtLeast(0)) // HA's "Visit" link opens the admin page
             .string(12, Build.MANUFACTURER)
             .string(13, friendlyName)
-            .string(16, area)
 
         private fun listEntities() {
             fun base(objectId: String, name: String, icon: String) = ProtoWriter()
@@ -393,6 +401,10 @@ class EspHomeServer(private val context: Context) {
                 .string(3, name)
 
             send(LIST_TEXT_SENSOR, base("foreground_app", "Foreground app", "").string(5, "mdi:application"))
+            send(
+                LIST_TEXT_SENSOR,
+                base("admin_url", "Admin page", "").string(5, "mdi:web").enumValue(7, 2), // entity_category = diagnostic
+            )
             send(LIST_BINARY_SENSOR, base("screen", "Screen", "").string(5, "power"))
             send(LIST_SWITCH, base("screensaver", "Screensaver", "").string(5, "mdi:fireplace"))
             send(
@@ -432,6 +444,13 @@ class EspHomeServer(private val context: Context) {
             val pkg = DeviceState.foregroundPackage.value
             val label = AppCatalog.labelFor(context, pkg) ?: "Unknown"
             send(TEXT_SENSOR_STATE, ProtoWriter().fixed32(1, kForeground).string(2, label))
+            val ip = uk.co.tsasystems.tvhub.core.Net.localIp(context)
+            val adminUrl = if (ip != null && Prefs.adminPort > 0) "http://$ip:${Prefs.adminPort}" else ""
+            send(
+                TEXT_SENSOR_STATE,
+                if (adminUrl.isNotEmpty()) ProtoWriter().fixed32(1, kAdminUrl).string(2, adminUrl)
+                else ProtoWriter().fixed32(1, kAdminUrl).bool(3, true),
+            )
             send(BINARY_SENSOR_STATE, ProtoWriter().fixed32(1, kScreen).bool(2, DeviceState.screenOn.value))
             send(SWITCH_STATE, ProtoWriter().fixed32(1, kScreensaver).bool(2, DeviceState.screensaverActive.value))
             val vol = DeviceState.volumePercent.value

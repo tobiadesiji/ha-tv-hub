@@ -19,6 +19,7 @@ import org.json.JSONObject
 import uk.co.tsasystems.tvhub.BuildConfig
 import uk.co.tsasystems.tvhub.commands.CommandRouter
 import uk.co.tsasystems.tvhub.core.DeviceState
+import uk.co.tsasystems.tvhub.core.Net
 import uk.co.tsasystems.tvhub.core.Prefs
 import uk.co.tsasystems.tvhub.mqtt.MqttBridge
 import uk.co.tsasystems.tvhub.setup.PairActivity
@@ -49,6 +50,7 @@ class SettingsActivity : Activity() {
         Field(Prefs.WEATHER_ENTITY, "Weather entity", "weather.home"),
         Field(Prefs.HOME_OVERRIDE, "Catch the Home button (true/false)", "true"),
         Field(Prefs.INTEGRATION, "Home Assistant link (esphome / mqtt / both)", "esphome"),
+        Field(Prefs.ADMIN_PORT, "Admin page port (0 = off)", "8124"),
     )
 
     private val inputs = mutableMapOf<String, EditText>()
@@ -132,14 +134,7 @@ class SettingsActivity : Activity() {
         refreshStatus()
     }
 
-    private fun currentValue(key: String): String = when (key) {
-        Prefs.NODE_ID -> Prefs.nodeId
-        Prefs.MQTT_PORT -> Prefs.mqttPort.toString()
-        Prefs.HOME_OVERRIDE -> Prefs.homeOverride.toString()
-        Prefs.SCREENSAVER_MODE -> Prefs.screensaverMode
-        Prefs.INTEGRATION -> Prefs.integration
-        else -> Prefs.getRaw(key)
-    }
+    private fun currentValue(key: String): String = Prefs.effective(key)
 
     private fun save() {
         for ((key, input) in inputs) {
@@ -163,6 +158,7 @@ class SettingsActivity : Activity() {
         status.text = listOf(
             "${mark(Prefs.haConfigured)} Home Assistant",
             "${mark(Prefs.esphomeEnabled)} ESPHome (port 6053)",
+            "${mark(Prefs.adminPort > 0)} Admin page: http://${Net.localIp(this) ?: "<tv-ip>"}:${Prefs.adminPort}",
             "${mark(DeviceState.mqttConnected.value)} MQTT (tvhub/${Prefs.nodeId})",
             "${mark(DeviceState.accessibilityActive.value)} Accessibility service",
             "${mark(Settings.canDrawOverlays(this))} Overlay permission",

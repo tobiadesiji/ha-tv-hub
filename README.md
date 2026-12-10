@@ -148,6 +148,25 @@ The camera overlay plays go2rtc's RTSP output by default: `rtsp://{ha_host}:8554
 runs inside the Frigate app, make sure port 8554 is exposed in the app's network settings. Change the
 template in settings to use another host or an HLS URL.
 
+## Admin page
+
+Every TV serves its own admin page at `http://<tv-ip>:8124`. The ESPHome device page in Home
+Assistant links to it (**Visit**), and the TV's IP is shown as the **Admin page** diagnostic sensor.
+Sign in with a Home Assistant **administrator** account, on HA's own login page; there's no separate
+password. Signing in on a TV that has no HA token yet also creates its token.
+
+- **Now:** live view of the TV screen (Android 11+; DRM video shows black), a remote (D-pad, back,
+  home, playback, volume, typing into search boxes; your keyboard's arrow keys work too), apps to
+  open, quick actions and a health check.
+- **Home screen:** edit tiles (with an entity picker), dashboards, favourite and hidden apps.
+- **Screensaver:** clock, web page or HA dashboard, and the weather entity. Preview on the TV.
+- **Pop-ups:** send a test notification or camera, and set the camera address template.
+- **Device:** name, HA address, ESPHome/MQTT link, Home-button capture, admin port (0 turns the page
+  off), MQTT broker, permissions, pairing code, and settings backup/restore between TVs.
+- **Logs:** the app's recent log, with a filter.
+
+Sessions last 30 days (signed cookie). The page is plain HTTP for use on your home network.
+
 ## Home screen layout
 
 The launcher is configured from Home Assistant, so every TV can be managed in one place. Send JSON
