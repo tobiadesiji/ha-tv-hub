@@ -42,31 +42,57 @@ class MicroFrontend : AutoCloseable {
     }
 }
 
-/** A bundled microWakeWord model (assets/wakeword/<id>.json + .tflite). */
+/**
+ * A microWakeWord model: bundled (assets/wakeword/<id>.json + .tflite) or a custom one that
+ * Home Assistant offered from its custom_wake_words folder (downloaded to files/wakeword/).
+ */
 data class WakeWordModel(
     val id: String,
     val phrase: String,
     val probabilityCutoff: Float,
     val slidingWindow: Int,
     val languages: List<String>,
+    /** Downloaded model file; null for bundled models. */
+    val file: java.io.File? = null,
 ) {
+    fun readModel(context: Context): ByteArray =
+        file?.readBytes() ?: context.assets.open("wakeword/$id.tflite").use { it.readBytes() }
+
     companion object {
         val IDS = listOf("okay_nabu", "hey_jarvis", "hey_mycroft", "alexa")
 
-        fun load(context: Context, id: String): WakeWordModel? = runCatching {
-            val o = JSONObject(context.assets.open("wakeword/$id.json").bufferedReader().use { it.readText() })
+        fun customDir(context: Context) = java.io.File(context.filesDir, "wakeword").apply { mkdirs() }
+
+        private fun parse(id: String, json: String, file: java.io.File?): WakeWordModel {
+            val o = JSONObject(json)
             val micro = o.getJSONObject("micro")
             val langs = o.optJSONArray("trained_languages")
-            WakeWordModel(
+            return WakeWordModel(
                 id = id,
                 phrase = o.optString("wake_word", id),
                 probabilityCutoff = micro.optDouble("probability_cutoff", 0.97).toFloat(),
                 slidingWindow = micro.optInt("sliding_window_size", 5),
                 languages = if (langs == null) listOf("en") else (0 until langs.length()).map { langs.optString(it) },
+                file = file,
             )
+        }
+
+        fun load(context: Context, id: String): WakeWordModel? = runCatching {
+            if (id in IDS) {
+                parse(id, context.assets.open("wakeword/$id.json").bufferedReader().use { it.readText() }, null)
+            } else {
+                val dir = customDir(context)
+                val model = java.io.File(dir, "$id.tflite")
+                parse(id, java.io.File(dir, "$id.json").readText(), model.takeIf { it.exists() } ?: return null)
+            }
         }.getOrNull()
 
-        fun all(context: Context): List<WakeWordModel> = IDS.mapNotNull { load(context, it) }
+        /** Bundled models plus custom models already downloaded. */
+        fun all(context: Context): List<WakeWordModel> {
+            val custom = customDir(context).listFiles { f -> f.name.endsWith(".json") }
+                ?.map { it.name.removeSuffix(".json") }?.sorted().orEmpty()
+            return (IDS + custom.filter { it !in IDS }).mapNotNull { load(context, it) }
+        }
     }
 }
 
@@ -82,7 +108,7 @@ class WakeWordDetector(private val context: Context, val model: WakeWordModel, s
     }
 
     private val modelBytes: ByteBuffer = run {
-        val bytes = context.assets.open("wakeword/${model.id}.tflite").use { it.readBytes() }
+        val bytes = model.readModel(context)
         ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder()).apply { put(bytes); rewind() }
     }
 

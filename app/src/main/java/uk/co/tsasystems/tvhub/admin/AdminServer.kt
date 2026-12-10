@@ -161,12 +161,13 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
             Method.POST to "voice" -> {
                 body.optBoolean("enabled").let { if (body.has("enabled")) Prefs.voiceEnabled = it }
                 if (body.has("wake_word_enabled")) Prefs.wakeWordEnabled = body.optBoolean("wake_word_enabled")
-                body.optString("wake_word").takeIf { it in uk.co.tsasystems.tvhub.voice.WakeWordModel.IDS }?.let { Prefs.wakeWord = it }
                 if (body.has("sensitivity")) Prefs.wakeSensitivity = body.optInt("sensitivity")
                 if (body.has("remote_key")) Prefs.voiceRemoteKey = body.optBoolean("remote_key")
                 if (body.has("chime")) Prefs.voiceChime = body.optBoolean("chime")
                 json(voiceStatus())
             }
+            Method.GET to "voice/assist" -> json(uk.co.tsasystems.tvhub.voice.AssistSettings.load())
+            Method.POST to "voice/assist" -> json(uk.co.tsasystems.tvhub.voice.AssistSettings.save(body))
             Method.POST to "voice/talk" -> {
                 val action = if (body.optBoolean("stop")) "voice_stop" else "voice_talk"
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
@@ -207,6 +208,8 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
             .put("phase", va.phase.value.name.lowercase())
             .put("level", va.level().toDouble())
             .put("probability", va.wakeProbability().toDouble())
+            .put("active_wake_words", JSONArray(va.activePhrases()))
+            .put("chosen_wake_words", JSONArray(Prefs.wakeWords))
     }
 
     // ------------------------------------------------------------------ sign-in

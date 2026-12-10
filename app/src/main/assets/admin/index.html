@@ -244,24 +244,44 @@
 
         <ul id="v-health" class="health"></ul>
 
-        <h2>Listening</h2>
+        <h2>Wake words and assistants</h2>
+        <p class="note">Each wake word runs its own Assist pipeline, so one word can go to your local assistant and another to a cloud one. Pressing Talk uses the first assistant. These settings are stored in Home Assistant.</p>
+        <p class="notice" id="va-message" hidden></p>
+        <div class="assist-slots" id="va-slots">
+          <div class="slot" data-slot="0">
+            <span class="slot-n">1</span>
+            <label>Wake word<select class="va-wake"></select></label>
+            <label>Assistant<select class="va-pipe"></select></label>
+            <p class="pipe-info"></p>
+          </div>
+          <div class="slot" data-slot="1">
+            <span class="slot-n">2</span>
+            <label>Wake word<select class="va-wake"></select></label>
+            <label>Assistant<select class="va-pipe"></select></label>
+            <p class="pipe-info"></p>
+          </div>
+        </div>
+        <div class="field-row">
+          <label>Finished speaking detection<select id="va-vad"></select></label>
+          <label>Sensitivity on this TV <output id="v-sens-out"></output><input id="v-sensitivity" type="range" min="-10" max="10" step="1"></label>
+        </div>
+        <p class="note">Raise sensitivity if the TV misses the wake word; lower it if it wakes up on its own. To create or change an assistant (its conversation agent, speech-to-text, voice and language), <a id="va-edit" target="_blank" rel="noopener">open Voice assistants in Home Assistant</a>, then come back and press Reload.
+        To add your own wake word, put a microWakeWord model (its .json and .tflite) in Home Assistant's <code>config/custom_wake_words</code> folder and reload the TV's ESPHome integration. It then appears in the lists above, and the TV downloads it when you choose it.</p>
+
+        <h2>On this TV</h2>
         <div class="checks">
           <label class="check"><input type="checkbox" id="v-enabled"> Voice assistant on</label>
-          <label class="check"><input type="checkbox" id="v-wake_word_enabled"> Listen for the wake word</label>
+          <label class="check"><input type="checkbox" id="v-wake_word_enabled"> Listen for wake words</label>
           <label class="check"><input type="checkbox" id="v-chime"> Beep when listening starts</label>
           <label class="check"><input type="checkbox" id="v-remote_key"> Use the remote's voice button for Assist</label>
         </div>
-        <div class="field-row">
-          <label>Wake word<select id="v-wake_word"></select></label>
-          <label>Sensitivity <output id="v-sens-out"></output><input id="v-sensitivity" type="range" min="-10" max="10" step="1"></label>
-        </div>
-        <p class="note">Raise sensitivity if the TV misses you; lower it if it wakes up on its own. The wake word is detected on the TV — nothing is sent until it hears it.
-        The remote's voice button only reaches this app when the accessibility service is on; most remotes keep their own microphone for Google, so pressing Talk here or a Home Assistant button is the reliable push-to-talk.</p>
+        <p class="note">Wake words are detected on the TV, and nothing is sent until it hears one. The remote's voice button only reaches this app when the accessibility service is on; most remotes keep their own microphone for Google, so Talk here or the Home Assistant button is the reliable push-to-talk.</p>
 
         <h2>From Home Assistant</h2>
-        <p class="note">Ask with <code>assist_satellite.start_conversation</code>, speak with <code>assist_satellite.announce</code>, choose the conversation agent and voice under Settings → Voice assistants, and pick the wake word on the TV's device page. The <i>Talk to Assist</i> button and <i>Wake word</i> switch work in dashboards and automations.</p>
+        <p class="note">Ask with <code>assist_satellite.start_conversation</code> and speak with <code>assist_satellite.announce</code>. The <i>Talk to Assist</i> button and <i>Wake word</i> switch work in dashboards and automations.</p>
 
         <div class="savebar"><span id="v-status"></span>
+          <button class="btn" id="va-reload">Reload</button>
           <button class="btn primary" id="save-voice">Save voice settings</button>
         </div>
       </section>

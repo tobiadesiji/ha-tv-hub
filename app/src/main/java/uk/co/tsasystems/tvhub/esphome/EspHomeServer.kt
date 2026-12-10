@@ -261,13 +261,24 @@ class EspHomeServer(private val context: Context) {
         voiceClient()?.send(VOICE_ANNOUNCE_FINISHED, ProtoWriter().bool(1, success))
     }
 
-    private fun voiceConfiguration(): ProtoWriter {
+    private fun voiceConfiguration(request: ProtoReader): ProtoWriter {
+        // HA lists the custom wake words in its config/custom_wake_words folder (field 1).
+        uk.co.tsasystems.tvhub.voice.CustomWakeWords.offer(request.messages(1).map { e ->
+            uk.co.tsasystems.tvhub.voice.CustomWakeWords.Offer(
+                id = e.string(1), phrase = e.string(2),
+                languages = e.fields[3].orEmpty().mapNotNull { (it as? ByteArray)?.toString(Charsets.UTF_8) },
+                type = e.string(4), size = e.varint(5).toInt(), hash = e.string(6), url = e.string(7),
+            )
+        })
+        val words = LinkedHashMap<String, Triple<String, String, List<String>>>()
+        for (m in uk.co.tsasystems.tvhub.voice.WakeWordModel.all(context)) words[m.id] = Triple(m.id, m.phrase, m.languages)
+        for (o in uk.co.tsasystems.tvhub.voice.CustomWakeWords.offers.values) words[o.id] = Triple(o.id, o.phrase, o.languages)
         val w = ProtoWriter()
-        for (m in uk.co.tsasystems.tvhub.voice.WakeWordModel.all(context)) {
-            w.message(1, ProtoWriter().string(1, m.id).string(2, m.phrase).strings(3, m.languages))
+        for ((id, phrase, langs) in words.values) {
+            w.message(1, ProtoWriter().string(1, id).string(2, phrase).strings(3, langs))
         }
-        w.strings(2, listOf(Prefs.wakeWord))
-        w.uint32(3, 1)
+        w.strings(2, Prefs.wakeWords.filter { it in words })
+        w.uint32(3, 2)
         return w
     }
 
@@ -436,13 +447,13 @@ class EspHomeServer(private val context: Context) {
                 VOICE_ANNOUNCE -> uk.co.tsasystems.tvhub.voice.VoiceAssistant.announce(
                     msg.string(1), msg.string(2), msg.string(3), msg.bool(4),
                 )
-                VOICE_CONFIG_REQUEST -> send(VOICE_CONFIG_RESPONSE, voiceConfiguration())
+                VOICE_CONFIG_REQUEST -> send(VOICE_CONFIG_RESPONSE, voiceConfiguration(msg))
                 VOICE_SET_CONFIG -> {
+                    // HA's Wake word selects are the source of truth for which words are active.
                     val active = msg.fields[1].orEmpty().mapNotNull { (it as? ByteArray)?.toString(Charsets.UTF_8) }
-                    active.firstOrNull()?.let { id ->
-                        Prefs.wakeWord = id
-                        android.os.Handler(android.os.Looper.getMainLooper()).post { uk.co.tsasystems.tvhub.voice.VoiceAssistant.refresh() }
-                    }
+                    Log.i(TAG, "Home Assistant set wake words: $active")
+                    Prefs.wakeWords = active
+                    android.os.Handler(android.os.Looper.getMainLooper()).post { uk.co.tsasystems.tvhub.voice.VoiceAssistant.refresh() }
                 }
                 VOICE_AUDIO -> Unit // TTS audio only comes with the SPEAKER feature, which we don't use
                 SWITCH_CMD -> when (msg.fixed32(1)) {

@@ -143,7 +143,7 @@ class HubService : LifecycleService() {
         // Wake word settings take effect without reconnecting anything.
         lifecycleScope.launch {
             Prefs.changes
-                .filter { it in setOf(Prefs.WAKE_WORD_ENABLED, Prefs.WAKE_WORD, Prefs.WAKE_SENSITIVITY) }
+                .filter { it in setOf(Prefs.WAKE_WORD_ENABLED, Prefs.WAKE_WORD, Prefs.WAKE_WORDS, Prefs.WAKE_SENSITIVITY) }
                 .debounce(500)
                 .collect {
                     uk.co.tsasystems.tvhub.voice.VoiceAssistant.forceReload()

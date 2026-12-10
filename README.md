@@ -208,10 +208,17 @@ it; hidden apps come back from the **Hidden apps** card.
 The TV is an **Assist satellite** in Home Assistant, over the same ESPHome connection: it shows up with
 an `assist_satellite` entity, a *Talk to Assist* button and a *Wake word* switch.
 
-- **Wake word on the TV.** Okay Nabu, Hey Jarvis, Hey Mycroft or Alexa, detected on the TV with
+- **Wake words on the TV.** Okay Nabu, Hey Jarvis, Hey Mycroft or Alexa, detected on the TV with
   [microWakeWord](https://github.com/kahrendt/microWakeWord) models; nothing leaves the TV until it hears
-  the word. Pick the word on the TV's device page in HA or on the admin page's **Voice** tab, and tune the
-  sensitivity there (the meters show what the TV hears). Needs a TV with a built-in far-field mic.
+  one. Needs a TV with a built-in far-field mic.
+- **Two wake words, two assistants.** Like Voice PE, the TV listens for up to two wake words and each runs
+  its own Assist pipeline (for example "Okay Nabu" → local assistant, "Hey Jarvis" → a cloud LLM).
+  Choose them on the admin page's **Voice** tab (it shows each assistant's agent, speech-to-text, voice
+  and language) or with the TV's *Wake word* / *Assistant* selects in HA. Push-to-talk uses assistant 1.
+  *Finished speaking detection* and the TV's wake word sensitivity are on the same tab.
+- **Custom wake words.** Put a microWakeWord v2 model (`.json` + `.tflite`) in HA's
+  `config/custom_wake_words` folder and reload the TV's ESPHome integration: it appears in the wake word
+  lists, and the TV downloads it (checked against HA's SHA-256) when you choose it.
 - **Push-to-talk** for TVs without one: the Talk button on the admin page, the HA button entity, the
   `listen` action, or (optional) the remote's voice button when the accessibility service is on.
 - Replies play on the TV and duck whatever is playing; follow-up questions are listened for

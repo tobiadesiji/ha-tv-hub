@@ -607,6 +607,8 @@ const PHASES = {
   speaking: ['Answering', 'Playing the reply on the TV.'],
   error: ['Stopped', 'Something went wrong. The TV shows the reason.'],
 };
+const VAD_LABELS = { default: 'Default', relaxed: 'Relaxed (waits longer)', aggressive: 'Aggressive (stops sooner)' };
+let assist = null;
 
 function renderVoice(v) {
   const [title, hint] = PHASES[v.phase] || PHASES.idle;
@@ -617,11 +619,16 @@ function renderVoice(v) {
   $('#v-talk').setAttribute('aria-label', active ? 'Stop' : 'Talk to Assist');
   $('#v-level').value = Math.min(1, v.level * 4);
   $('#v-prob').value = v.probability;
+  const words = v.active_wake_words || [];
+  const chosen = (v.chosen_wake_words || []).length;
   renderHealth($('#v-health'), [
     [v.permission, v.permission ? 'Microphone allowed' : 'Microphone not allowed', v.permission ? 'The app can hear the room.' : 'Run the Update script again; it grants the microphone.'],
-    [v.microphone, v.microphone ? 'Microphone found' : 'No built-in microphone found', v.microphone ? 'The TV reports a microphone it can record from.' : 'Wake word needs a far-field mic. Push-to-talk may still work with a USB or remote mic.'],
+    [v.microphone, v.microphone ? 'Microphone found' : 'No built-in microphone found', v.microphone ? 'The TV reports a microphone it can record from.' : 'Wake words need a far-field mic. Push-to-talk may still work with a USB or remote mic.'],
     [v.esphome && v.ha_connected, v.ha_connected ? 'Connected to Home Assistant' : 'Not connected for voice', v.ha_connected ? 'Assist is ready.' : (v.esphome ? 'Reload the ESPHome integration for this TV once.' : 'Voice needs the ESPHome integration (Device page).')],
-    [v.listening, v.listening ? 'Listening for the wake word' : 'Wake word off', v.listening ? `Say “${(v.wake_words.find((w) => w.id === v.wake_word) || {}).phrase || v.wake_word}”.` : 'Push-to-talk only.'],
+    [v.listening, v.listening ? 'Listening for wake words' : 'Not listening for wake words',
+      v.listening ? `Say ${words.map((w) => `“${w}”`).join(' or ')}.`
+        : (!v.wake_word_enabled ? 'Wake words are switched off. Push-to-talk still works.'
+          : chosen ? 'Getting the wake word model ready.' : 'No wake word chosen. Push-to-talk only.')],
   ]);
 }
 
@@ -637,12 +644,64 @@ const voiceLive = {
   },
 };
 
+function fillSelect(sel, options, value, label = (o) => o) {
+  sel.innerHTML = '';
+  for (const o of options) sel.append(new Option(label(o), o));
+  sel.value = value;
+}
+
+function pipelineLabel(name) {
+  return name === 'preferred' ? `Preferred${assist.preferred_name ? ` (${assist.preferred_name})` : ''}` : name;
+}
+
+function pipelineInfo(name) {
+  const resolved = name === 'preferred' ? assist.preferred_name : name;
+  const p = assist.pipelines.find((x) => x.name === resolved);
+  if (!p) return '';
+  const parts = [`Agent: ${p.agent || 'none'}`, `Speech-to-text: ${p.stt || 'none'}`, `Voice: ${p.tts ? p.tts + (p.voice ? ` (${p.voice})` : '') : 'none'}`];
+  if (p.language) parts.push(`Language: ${p.language}`);
+  return parts.join('. ') + '.';
+}
+
+function renderAssist() {
+  const a = assist;
+  $('#va-message').hidden = a.available;
+  $('#va-message').textContent = a.message || '';
+  $('#va-slots').hidden = !a.available;
+  $('#va-edit').href = a.assistants_url;
+  $$('#va-slots .slot').forEach((el, i) => {
+    const s = a.slots[i] || {};
+    const wake = $('.va-wake', el);
+    const pipe = $('.va-pipe', el);
+    el.hidden = !s.wake_word && !s.pipeline;
+    if (s.wake_word) {
+      const opts = [a.no_wake_word, ...s.wake_word.options.filter((o) => o !== a.no_wake_word)];
+      fillSelect(wake, opts, s.wake_word.value, (o) => (o === a.no_wake_word ? (i === 0 ? 'None (push-to-talk only)' : 'None') : o));
+    }
+    if (s.pipeline) fillSelect(pipe, s.pipeline.options, s.pipeline.value, pipelineLabel);
+    const info = () => { $('.pipe-info', el).textContent = pipelineInfo(pipe.value); };
+    pipe.onchange = info;
+    info();
+  });
+  const vad = $('#va-vad');
+  vad.closest('label').hidden = !a.vad;
+  if (a.vad) fillSelect(vad, a.vad.options, a.vad.value, (o) => VAD_LABELS[o] || o);
+}
+
+async function loadAssist() {
+  try {
+    assist = await api('voice/assist');
+    renderAssist();
+  } catch (e) {
+    assist = null;
+    $('#va-message').hidden = false;
+    $('#va-message').textContent = `Couldn't read the voice settings from Home Assistant: ${e.message}`;
+    $('#va-slots').hidden = true;
+  }
+}
+
 async function initVoice() {
   const v = await api('voice');
-  const sel = $('#v-wake_word');
-  sel.innerHTML = '';
-  for (const w of v.wake_words) sel.append(new Option(w.phrase, w.id));
-  sel.value = v.wake_word;
   for (const k of V_CHECKS) $(`#v-${k}`).checked = !!v[k];
   $('#v-sensitivity').value = v.sensitivity;
   const sensOut = () => {
@@ -652,19 +711,31 @@ async function initVoice() {
   $('#v-sensitivity').addEventListener('input', sensOut);
   sensOut();
   renderVoice(v);
+  loadAssist();
 
   $('#v-talk').addEventListener('click', async () => {
     const stop = $('#v-talk').classList.contains('on');
     try { await api('voice/talk', { stop }); } catch (e) { toast(e.message, true); }
   });
+  $('#va-reload').addEventListener('click', () => loadAssist().then(() => toast('Reloaded from Home Assistant')));
   $('#save-voice').addEventListener('click', async () => {
-    const body = { wake_word: sel.value, sensitivity: Number($('#v-sensitivity').value) };
-    for (const k of V_CHECKS) body[k] = $(`#v-${k}`).checked;
+    const local = { sensitivity: Number($('#v-sensitivity').value) };
+    for (const k of V_CHECKS) local[k] = $(`#v-${k}`).checked;
+    const save = $('#save-voice');
+    save.disabled = true;
     try {
-      renderVoice(await api('voice', body));
+      renderVoice(await api('voice', local));
+      if (assist?.available) {
+        const slots = $$('#va-slots .slot').map((el) => ({ wake_word: $('.va-wake', el).value, pipeline: $('.va-pipe', el).value }));
+        if (slots[1] && slots[0].wake_word === slots[1].wake_word && slots[0].wake_word !== assist.no_wake_word) {
+          throw new Error('Choose two different wake words');
+        }
+        assist = await api('voice/assist', { slots, vad: $('#va-vad').value });
+        renderAssist();
+      }
       $('#v-status').textContent = 'Saved.';
       toast('Voice settings saved');
-    } catch (e) { toast(e.message, true); }
+    } catch (e) { toast(e.message, true); } finally { save.disabled = false; }
   });
   voiceLive.update();
 }

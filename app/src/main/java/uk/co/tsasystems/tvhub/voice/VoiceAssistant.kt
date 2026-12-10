@@ -50,7 +50,7 @@ object VoiceAssistant {
 
     private var capture: AudioCapture? = null
     private var frontend: MicroFrontend? = null
-    private var detector: WakeWordDetector? = null
+    private var detectors: List<WakeWordDetector> = emptyList()
     private val detectorLock = Any()
     @Volatile private var streaming = false
     private var captureForSessionOnly = false
@@ -77,9 +77,22 @@ object VoiceAssistant {
     fun level(): Float = capture?.level ?: 0f
 
     /** Last wake word probability (0..1), for the admin page. */
-    fun wakeProbability(): Float = detector?.lastProbability ?: 0f
+    fun wakeProbability(): Float = detectors.maxOfOrNull { it.lastProbability } ?: 0f
 
-    val listeningForWakeWord: Boolean get() = detector != null && capture?.isRunning == true && !captureForSessionOnly
+    /** Per wake word: id to its last probability, for the admin meters. */
+    fun wakeProbabilities(): Map<String, Float> = detectors.associate { it.model.id to it.lastProbability }
+
+    /** Phrases the TV is listening for right now. */
+    fun activePhrases(): List<String> = detectors.map { it.model.phrase }
+
+    val listeningForWakeWord: Boolean get() = detectors.isNotEmpty() && capture?.isRunning == true && !captureForSessionOnly
+
+    private fun setDetectors(next: List<WakeWordDetector>) {
+        synchronized(detectorLock) {
+            detectors.forEach { if (it !in next) it.close() }
+            detectors = next
+        }
+    }
 
     fun init(context: Context) {
         app = context.applicationContext
@@ -90,32 +103,29 @@ object VoiceAssistant {
     fun refresh() {
         if (!::app.isInitialized) return
         val want = Prefs.voiceEnabled && Prefs.wakeWordEnabled && Prefs.esphomeEnabled && AudioCapture.hasPermission(app)
-        if (want) {
-            val id = Prefs.wakeWord
-            if (detector?.model?.id != id || detector == null) {
-                val next = WakeWordModel.load(app, id)?.let { runCatching { WakeWordDetector(app, it, Prefs.wakeSensitivity) }.getOrNull() }
-                synchronized(detectorLock) {
-                    detector?.close()
-                    detector = next
+        val ids = if (want) Prefs.wakeWords else emptyList()
+        // Custom models HA offered are fetched first; refresh runs again once they're here.
+        CustomWakeWords.ensure(app, ids) { main.post { forceReload() } }
+        if (ids.isNotEmpty()) {
+            if (detectors.map { it.model.id } != ids) {
+                val next = ids.mapNotNull { id ->
+                    detectors.firstOrNull { it.model.id == id }
+                        ?: WakeWordModel.load(app, id)?.let { runCatching { WakeWordDetector(app, it, Prefs.wakeSensitivity) }.getOrNull() }
                 }
-                Log.i(TAG, "Wake word: ${next?.model?.phrase ?: "failed to load $id"}")
+                setDetectors(next)
+                Log.i(TAG, "Wake words: ${next.joinToString { it.model.phrase }} (wanted ${ids.joinToString()})")
             }
-            ensureCapture(sessionOnly = false)
+            if (detectors.isNotEmpty()) ensureCapture(sessionOnly = false)
+            else if (_phase.value == Phase.IDLE) stopCapture()
         } else {
-            synchronized(detectorLock) {
-                detector?.close()
-                detector = null
-            }
+            setDetectors(emptyList())
             if (_phase.value == Phase.IDLE) stopCapture()
         }
     }
 
     /** Reloads the wake word model (after a change of word or sensitivity). */
     fun forceReload() {
-        synchronized(detectorLock) {
-            detector?.close()
-            detector = null
-        }
+        setDetectors(emptyList())
         refresh()
     }
 
@@ -160,10 +170,13 @@ object VoiceAssistant {
         if (_phase.value != Phase.IDLE) return
         val features = frontend?.process(samples, offset) ?: return
         synchronized(detectorLock) {
-            val det = detector ?: return
-            if (det.process(features)) {
-                val phrase = det.model.phrase
-                det.reset()
+            // Every model sees every frame; the first to fire wins. The phrase tells HA which
+            // pipeline to run (Wake word 2 runs Assistant 2).
+            var fired: WakeWordDetector? = null
+            for (det in detectors) if (det.process(features) && fired == null) fired = det
+            if (fired != null) {
+                val phrase = fired.model.phrase
+                detectors.forEach { it.reset() }
                 frontend?.reset()
                 main.post { if (_phase.value == Phase.IDLE) startListening(phrase) }
             }
@@ -186,7 +199,7 @@ object VoiceAssistant {
             showError("Microphone permission is missing - run the setup script again")
             return
         }
-        if (!ensureCapture(sessionOnly = detector == null)) {
+        if (!ensureCapture(sessionOnly = detectors.isEmpty())) {
             showError("This TV's microphone couldn't be opened")
             return
         }

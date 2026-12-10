@@ -72,6 +72,50 @@ object HaAuth {
         return (r as? String)?.takeIf { it.isNotBlank() } ?: error("Home Assistant returned no token")
     }
 
+    /**
+     * Runs several WebSocket commands on one connection and returns their results in order
+     * (null where a command has no result). Blocking, 20 s timeout. Throws on the first failure.
+     */
+    fun wsAll(accessToken: String, commands: List<JSONObject>, haUrl: String = Prefs.haUrl): List<Any?> {
+        val latch = CountDownLatch(1)
+        val results = arrayOfNulls<Any>(commands.size)
+        var received = 0
+        var failure: String? = null
+        val socket = HaApi.http.newWebSocket(
+            Request.Builder().url(haUrl.replaceFirst("http", "ws") + "/api/websocket").build(),
+            object : WebSocketListener() {
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    val m = JSONObject(text)
+                    when (m.optString("type")) {
+                        "auth_required" -> webSocket.send(JSONObject().put("type", "auth").put("access_token", accessToken).toString())
+                        "auth_ok" -> commands.forEachIndexed { i, c -> webSocket.send(JSONObject(c.toString()).put("id", i + 1).toString()) }
+                        "auth_invalid" -> { failure = "Home Assistant refused the TV's sign-in"; latch.countDown() }
+                        "result" -> {
+                            val i = m.optInt("id") - 1
+                            if (!m.optBoolean("success")) {
+                                failure = m.optJSONObject("error")?.optString("message") ?: "Request failed"
+                                latch.countDown()
+                            } else if (i in results.indices) {
+                                results[i] = m.opt("result")?.takeIf { it != JSONObject.NULL }
+                                if (++received == commands.size) latch.countDown()
+                            }
+                        }
+                    }
+                }
+
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    failure = t.message ?: "Couldn't reach Home Assistant"
+                    latch.countDown()
+                }
+            },
+        )
+        val finished = latch.await(20, TimeUnit.SECONDS)
+        socket.close(1000, null)
+        failure?.let { throw IllegalStateException(it) }
+        if (!finished) throw IllegalStateException("Timed out talking to Home Assistant")
+        return results.toList()
+    }
+
     /** Runs one WebSocket command and returns its `result`. Blocking, 20 s timeout. */
     private fun ws(accessToken: String, command: JSONObject, haUrl: String): Any {
         val latch = CountDownLatch(1)

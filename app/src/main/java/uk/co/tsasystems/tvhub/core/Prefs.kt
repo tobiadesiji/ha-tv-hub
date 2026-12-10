@@ -35,6 +35,7 @@ object Prefs {
     const val VOICE_ENABLED = "voice_enabled"
     const val WAKE_WORD_ENABLED = "wake_word_enabled"
     const val WAKE_WORD = "wake_word"
+    const val WAKE_WORDS = "wake_words"
     const val WAKE_SENSITIVITY = "wake_sensitivity"
     const val VOICE_REMOTE_KEY = "voice_remote_key"
     const val VOICE_CHIME = "voice_chime"
@@ -44,7 +45,7 @@ object Prefs {
         HA_URL, HA_TOKEN, MQTT_HOST, MQTT_PORT, MQTT_USER, MQTT_PASS, MQTT_TLS,
         DEVICE_NAME, NODE_ID, CAMERA_URL_TEMPLATE, LAUNCHER_CONFIG_URL,
         SCREENSAVER_MODE, SCREENSAVER_URL, WEATHER_ENTITY, HOME_OVERRIDE, INTEGRATION, ADMIN_PORT,
-        VOICE_ENABLED, WAKE_WORD_ENABLED, WAKE_WORD, WAKE_SENSITIVITY, VOICE_REMOTE_KEY, VOICE_CHIME,
+        VOICE_ENABLED, WAKE_WORD_ENABLED, WAKE_WORD, WAKE_WORDS, WAKE_SENSITIVITY, VOICE_REMOTE_KEY, VOICE_CHIME,
     )
 
     private lateinit var sp: SharedPreferences
@@ -167,10 +168,22 @@ object Prefs {
         get() = bool(WAKE_WORD_ENABLED, true)
         set(v) = put(WAKE_WORD_ENABLED, v.toString())
 
-    /** Bundled microWakeWord model id: okay_nabu, hey_jarvis, hey_mycroft, alexa. */
+    /**
+     * Active wake word model ids (at most two), as chosen in Home Assistant's Wake word selects.
+     * Bundled: okay_nabu, hey_jarvis, hey_mycroft, alexa; others are custom models from HA.
+     */
+    var wakeWords: List<String>
+        get() = when (val v = str(WAKE_WORDS)) {
+            "" -> listOf(str(WAKE_WORD).ifBlank { "okay_nabu" })
+            "none" -> emptyList()
+            else -> v.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(2)
+        }
+        set(v) = put(WAKE_WORDS, v.distinct().take(2).joinToString(",").ifBlank { "none" })
+
+    /** The first active wake word (kept for older settings and exports). */
     var wakeWord: String
-        get() = str(WAKE_WORD).ifBlank { "okay_nabu" }
-        set(v) = put(WAKE_WORD, v.trim())
+        get() = wakeWords.firstOrNull() ?: "okay_nabu"
+        set(v) { wakeWords = listOf(v.trim()) }
 
     /** -10..+10: higher triggers more easily. */
     var wakeSensitivity: Int
@@ -203,6 +216,7 @@ object Prefs {
         VOICE_ENABLED -> voiceEnabled.toString()
         WAKE_WORD_ENABLED -> wakeWordEnabled.toString()
         WAKE_WORD -> wakeWord
+        WAKE_WORDS -> wakeWords.joinToString(",")
         WAKE_SENSITIVITY -> wakeSensitivity.toString()
         VOICE_REMOTE_KEY -> voiceRemoteKey.toString()
         VOICE_CHIME -> voiceChime.toString()
