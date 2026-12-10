@@ -18,6 +18,7 @@ import uk.co.tsasystems.tvhub.launcher.LauncherActivity
 import uk.co.tsasystems.tvhub.mqtt.MqttBridge
 import uk.co.tsasystems.tvhub.overlay.OverlayManager
 import uk.co.tsasystems.tvhub.screensaver.ScreensaverActivity
+import uk.co.tsasystems.tvhub.setup.PairActivity
 import uk.co.tsasystems.tvhub.web.WebActivity
 import kotlin.math.roundToInt
 
@@ -118,6 +119,8 @@ object CommandRouter {
             }
 
             "refresh_apps" -> MqttBridge.current?.publishDiscovery()
+
+            "pair" -> PairActivity.open(context)
 
             else -> Log.w(TAG, "Unknown action: $action")
         }

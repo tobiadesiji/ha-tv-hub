@@ -21,6 +21,7 @@ import uk.co.tsasystems.tvhub.commands.CommandRouter
 import uk.co.tsasystems.tvhub.core.DeviceState
 import uk.co.tsasystems.tvhub.core.Prefs
 import uk.co.tsasystems.tvhub.mqtt.MqttBridge
+import uk.co.tsasystems.tvhub.setup.PairActivity
 
 /**
  * On-TV settings. Typing with a remote is slow, so the usual route is scripts/setup-tv.sh,
@@ -83,6 +84,7 @@ class SettingsActivity : Activity() {
             marginEnd = dp(8)
         })
         button("Save") { save() }
+        button("Pair with phone") { PairActivity.open(this) }
         button("Test pop-up") {
             CommandRouter.run(this, JSONObject()
                 .put("action", "notify")

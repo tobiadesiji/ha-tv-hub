@@ -47,7 +47,14 @@ Each TV appears under **Settings → Devices & services → MQTT** as its own de
    access), turns on the accessibility service, sets the screensaver, makes the app the home app and
    sends your settings.
 
-4. Accept the debugging prompt on the TV if it appears, and check that the TV shows up in Home Assistant.
+4. Accept the debugging prompt on the TV if it appears.
+5. **Pair with your phone.** The TV shows a QR code. Scan it, sign in to Home Assistant on your phone
+   (HA's own login page, so your password manager and MFA work), then enter the MQTT login on the same
+   page. The TV creates its own long-lived token named `HA TV Hub · <TV name> · <date>`, which you can
+   revoke from your HA profile (Security). Re-open pairing any time from TV Hub settings, or send the
+   `pair` command.
+
+You can still pass `TVHUB_HA_TOKEN` and the MQTT login to the setup script instead if you prefer.
 
 ### Replacing the Google TV home screen
 
@@ -100,6 +107,7 @@ Publish to `tvhub/<tv>/cmd`:
 | `toast` | `message` |
 | `launcher_config` | `config` (layout object, see below) |
 | `refresh_apps` | Re-sends the app list to HA |
+| `pair` | Opens the phone pairing screen (new token / MQTT login) |
 
 A pop-up button can carry its own `command`, run on the TV when pressed, e.g. a "Show camera" button
 that opens the camera without a round trip through HA.

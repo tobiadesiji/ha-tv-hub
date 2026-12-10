@@ -29,6 +29,7 @@ import uk.co.tsasystems.tvhub.ha.HaEntityStream
 import uk.co.tsasystems.tvhub.mqtt.MqttBridge
 import uk.co.tsasystems.tvhub.service.HubService
 import uk.co.tsasystems.tvhub.settings.SettingsActivity
+import uk.co.tsasystems.tvhub.setup.PairActivity
 import uk.co.tsasystems.tvhub.web.WebActivity
 
 /** The home screen. Registered as HOME so it can replace the TV's launcher. */
@@ -54,6 +55,9 @@ class LauncherActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         HubService.start(this)
+
+        // First run, or the token is missing: show the phone pairing screen.
+        if (savedInstanceState == null && Prefs.haToken.isBlank()) PairActivity.open(this)
 
         // Back on the home screen does nothing.
         onBackPressedDispatcher.addCallback(this) {}
