@@ -165,6 +165,22 @@ class HubService : LifecycleService() {
             }
         }
 
+        // Updates: check shortly after start, then every 6 hours. With automatic updates on, install
+        // only while nobody is using the TV (screen off or screensaver showing, nothing playing).
+        uk.co.tsasystems.tvhub.update.Updater.init(applicationContext)
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            delay(90_000L)
+            while (true) {
+                val st = uk.co.tsasystems.tvhub.update.Updater.check()
+                if (st.available && Prefs.autoUpdate) {
+                    val am = getSystemService(AudioManager::class.java)
+                    val idle = (!DeviceState.screenOn.value || DeviceState.screensaverActive.value) && am?.isMusicActive != true
+                    if (idle) uk.co.tsasystems.tvhub.update.Updater.install()
+                }
+                delay(6 * 60 * 60_000L)
+            }
+        }
+
         pollJob = lifecycleScope.launch { pollLoop() }
     }
 

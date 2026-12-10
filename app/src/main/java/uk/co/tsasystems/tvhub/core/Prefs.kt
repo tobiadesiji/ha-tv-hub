@@ -39,6 +39,8 @@ object Prefs {
     const val WAKE_SENSITIVITY = "wake_sensitivity"
     const val VOICE_REMOTE_KEY = "voice_remote_key"
     const val VOICE_CHIME = "voice_chime"
+    const val UPDATE_CHANNEL = "update_channel"
+    const val AUTO_UPDATE = "auto_update"
 
     /** Keys that can be provisioned/edited (string form). */
     val EDITABLE_KEYS = listOf(
@@ -46,6 +48,7 @@ object Prefs {
         DEVICE_NAME, NODE_ID, CAMERA_URL_TEMPLATE, LAUNCHER_CONFIG_URL,
         SCREENSAVER_MODE, SCREENSAVER_URL, WEATHER_ENTITY, HOME_OVERRIDE, INTEGRATION, ADMIN_PORT,
         VOICE_ENABLED, WAKE_WORD_ENABLED, WAKE_WORD, WAKE_WORDS, WAKE_SENSITIVITY, VOICE_REMOTE_KEY, VOICE_CHIME,
+        UPDATE_CHANNEL, AUTO_UPDATE,
     )
 
     private lateinit var sp: SharedPreferences
@@ -199,6 +202,16 @@ object Prefs {
         get() = bool(VOICE_CHIME, true)
         set(v) = put(VOICE_CHIME, v.toString())
 
+    /** "stable" (published releases) or "beta" (every change). */
+    var updateChannel: String
+        get() = str(UPDATE_CHANNEL).takeIf { it == "stable" || it == "beta" } ?: uk.co.tsasystems.tvhub.BuildConfig.UPDATE_CHANNEL
+        set(v) = put(UPDATE_CHANNEL, if (v == "stable") "stable" else "beta")
+
+    /** Install updates by itself while the TV is idle. */
+    var autoUpdate: Boolean
+        get() = bool(AUTO_UPDATE, false)
+        set(v) = put(AUTO_UPDATE, v.toString())
+
     /** Remote admin web page port; 0 turns it off. */
     val adminPort: Int get() = str(ADMIN_PORT, "8124").toIntOrNull() ?: 8124
 
@@ -220,6 +233,8 @@ object Prefs {
         WAKE_SENSITIVITY -> wakeSensitivity.toString()
         VOICE_REMOTE_KEY -> voiceRemoteKey.toString()
         VOICE_CHIME -> voiceChime.toString()
+        UPDATE_CHANNEL -> updateChannel
+        AUTO_UPDATE -> autoUpdate.toString()
         else -> getRaw(key)
     }
 

@@ -57,6 +57,7 @@ ash pm path "$PKG" >/dev/null || { echo "HA TV Hub is not installed. Pass the AP
 say "Granting permissions"
 ash appops set "$PKG" SYSTEM_ALERT_WINDOW allow || true
 ash appops set "$PKG" GET_USAGE_STATS allow || true
+ash appops set "$PKG" REQUEST_INSTALL_PACKAGES allow || true
 ash pm grant "$PKG" android.permission.POST_NOTIFICATIONS 2>/dev/null || true
 ash pm grant "$PKG" android.permission.RECORD_AUDIO 2>/dev/null || true
 # Keep the bridge alive: exempt from battery optimisation / app standby.

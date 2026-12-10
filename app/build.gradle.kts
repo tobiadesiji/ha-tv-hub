@@ -19,8 +19,10 @@ android {
         applicationId = "uk.co.tsasystems.tvhub"
         minSdk = 26
         targetSdk = 35
-        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = System.getenv("TVHUB_VERSION_NAME") ?: "0.1.0"
+        versionCode = System.getenv("TVHUB_VERSION_CODE")?.toIntOrNull() ?: 1
+        versionName = System.getenv("TVHUB_VERSION_NAME") ?: "0.1.0-local"
+        // Which update channel a fresh install follows: builds published as Stable default to Stable.
+        buildConfigField("String", "UPDATE_CHANNEL", "\"${System.getenv("CHANNEL") ?: "beta"}\"")
     }
 
     signingConfigs {

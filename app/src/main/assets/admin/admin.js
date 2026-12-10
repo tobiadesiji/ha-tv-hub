@@ -561,6 +561,35 @@ async function initDevice() {
     } catch (e) { toast(e.message, true); }
   });
 
+  const renderUp = (u) => {
+    $('#up-channel').value = u.channel;
+    $('#up-auto').checked = u.auto;
+    let line = `Installed: ${u.current}.`;
+    if (u.checking) line += ' Checking for updates…';
+    else if (u.downloading) line += ` Downloading the update: ${u.progress}%.`;
+    else if (u.error) line += ` ${u.error}`;
+    else if (u.available) line += ` ${u.latest} is available.`;
+    else if (u.last_checked) line += ' Up to date.';
+    if (u.available && !u.can_install) line += ' To install it, allow HA TV Hub to install apps (Settings, Apps, Special app access, Install unknown apps), or run the Update script again.';
+    $('#up-line').textContent = line;
+    $('#up-install').hidden = !u.available || u.downloading;
+    $('#up-notes').hidden = !u.available;
+    $('#up-notes').href = u.url;
+    return u;
+  };
+  const upPoll = async () => {
+    const u = renderUp(await api('update'));
+    if (u.checking || u.downloading) setTimeout(upPoll, 1500);
+  };
+  const upSend = async (body) => {
+    try { renderUp(await api('update', body)); setTimeout(upPoll, 800); } catch (e) { toast(e.message, true); }
+  };
+  upPoll();
+  $('#up-channel').addEventListener('change', () => upSend({ channel: $('#up-channel').value, action: 'check' }));
+  $('#up-auto').addEventListener('change', () => upSend({ auto: $('#up-auto').checked }));
+  $('#up-check').addEventListener('click', () => upSend({ action: 'check' }));
+  $('#up-install').addEventListener('click', () => upSend({ action: 'install' }));
+
   const renderEnc = (e) => {
     $('#enc-line').textContent = e.enabled
       ? 'The connection to Home Assistant is encrypted. Home Assistant set the key automatically, or you can copy it here if you add the TV by hand.'

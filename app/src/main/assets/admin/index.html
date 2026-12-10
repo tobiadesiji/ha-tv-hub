@@ -365,6 +365,23 @@
         <h2>Permissions</h2>
         <ul id="perms" class="health"></ul>
 
+        <h2>Updates</h2>
+        <p class="sub" id="up-line">Checking…</p>
+        <div class="field-row">
+          <label>Update channel
+            <select id="up-channel">
+              <option value="stable">Stable: published releases</option>
+              <option value="beta">Beta: every change, may have rough edges</option>
+            </select>
+          </label>
+        </div>
+        <div class="checks"><label class="check"><input type="checkbox" id="up-auto"> Install updates automatically while the TV isn't in use</label></div>
+        <div class="actions">
+          <button class="btn" id="up-check">Check now</button>
+          <button class="btn primary" id="up-install" hidden>Install update</button>
+          <a class="btn" id="up-notes" target="_blank" rel="noopener" hidden>Release notes</a>
+        </div>
+
         <h2>Encryption</h2>
         <p class="sub" id="enc-line"></p>
         <div class="key-box" id="enc-key-box" hidden><code id="enc-key"></code><button class="btn" id="enc-copy">Copy</button></div>

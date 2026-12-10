@@ -166,6 +166,16 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
                 if (body.has("chime")) Prefs.voiceChime = body.optBoolean("chime")
                 json(voiceStatus())
             }
+            Method.GET to "update" -> json(uk.co.tsasystems.tvhub.update.Updater.toJson())
+            Method.POST to "update" -> {
+                if (body.has("channel")) Prefs.updateChannel = body.optString("channel")
+                if (body.has("auto")) Prefs.autoUpdate = body.optBoolean("auto")
+                when (body.optString("action")) {
+                    "check" -> uk.co.tsasystems.tvhub.update.Updater.check()
+                    "install" -> uk.co.tsasystems.tvhub.update.Updater.install()
+                }
+                json(uk.co.tsasystems.tvhub.update.Updater.toJson())
+            }
             Method.GET to "encryption" -> json(
                 JSONObject().put("enabled", uk.co.tsasystems.tvhub.esphome.EncryptionKey.get() != null)
                     .put("key", if (q["reveal"] == "1") uk.co.tsasystems.tvhub.esphome.EncryptionKey.base64() else ""),

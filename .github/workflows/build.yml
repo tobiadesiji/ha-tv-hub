@@ -1,11 +1,21 @@
 name: Build APK
 
+# Beta: every push to main publishes the rolling "dev" pre-release (the app's Beta update channel).
+# Stable: run this workflow by hand with a version number ("Run workflow" in the Actions tab);
+# it tags the commit and publishes a GitHub release (the app's Stable channel).
+# Published builds are signed with the release key from the TVHUB_* secrets once they exist
+# (scripts/create-release-key.command); pull requests always use the public dev key.
+
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Stable version to publish, e.g. 1.0.0 (leave empty for just a build)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -15,6 +25,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the version code counts commits
 
       - uses: actions/setup-java@v4
         with:
@@ -23,27 +35,45 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Decode release keystore (optional)
+      - name: Work out the version
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          COMMITS=$(git rev-list --count HEAD)
+          if [ -n "$INPUT_VERSION" ]; then
+            if ! [[ "$INPUT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Version must look like 1.2.3"; exit 1
+            fi
+            echo "CHANNEL=stable" >> "$GITHUB_ENV"
+            echo "TVHUB_VERSION_NAME=$INPUT_VERSION" >> "$GITHUB_ENV"
+            # Stable is +5 so it sorts after the beta of the same commit and before the next one.
+            echo "TVHUB_VERSION_CODE=$((COMMITS * 10 + 5))" >> "$GITHUB_ENV"
+          else
+            echo "CHANNEL=beta" >> "$GITHUB_ENV"
+            # Betas are named after the next stable version (the VERSION file), e.g. 1.0.0-beta.52.
+            echo "TVHUB_VERSION_NAME=$(tr -d '[:space:]' < VERSION)-beta.${COMMITS}" >> "$GITHUB_ENV"
+            echo "TVHUB_VERSION_CODE=$((COMMITS * 10))" >> "$GITHUB_ENV"
+          fi
+
+      - name: Release key
+        if: github.event_name != 'pull_request'
         env:
           KEYSTORE_B64: ${{ secrets.TVHUB_KEYSTORE_BASE64 }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            echo "TVHUB_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-            echo "Release keystore found - APK will be signed with it."
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.p12"
+            echo "TVHUB_KEYSTORE_PATH=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+            echo "SIGNED_WITH=release" >> "$GITHUB_ENV"
+            echo "Signing with the release key."
+          elif [ "$CHANNEL" = "stable" ]; then
+            echo "::error::Stable releases need the release key. Run scripts/create-release-key.command first."
+            exit 1
           else
-            echo "No TVHUB_KEYSTORE_BASE64 secret - APK will be signed with the debug key."
+            echo "SIGNED_WITH=dev" >> "$GITHUB_ENV"
+            echo "No release key yet - signing with the public dev key."
           fi
 
-      - name: Set version name
-        run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            echo "TVHUB_VERSION_NAME=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
-          else
-            echo "TVHUB_VERSION_NAME=0.1.0-build.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
-          fi
-
-      - name: Build
+      - name: Build and test
         env:
           TVHUB_KEYSTORE_PASSWORD: ${{ secrets.TVHUB_KEYSTORE_PASSWORD }}
           TVHUB_KEY_ALIAS: ${{ secrets.TVHUB_KEY_ALIAS }}
@@ -51,33 +81,56 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon testReleaseUnitTest assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk "ha-tv-hub-${TVHUB_VERSION_NAME}.apk"
+          APK="ha-tv-hub-${TVHUB_VERSION_NAME}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$APK"
+          SHA=$(sha256sum "$APK" | cut -d' ' -f1)
+          echo "$SHA  $APK" > "$APK.sha256"
+          # The app's updater reads this to decide whether to offer the build.
+          cat > version.json <<JSON
+          {"versionCode": ${TVHUB_VERSION_CODE}, "versionName": "${TVHUB_VERSION_NAME}", "channel": "${CHANNEL}",
+           "apk": "${APK}", "sha256": "${SHA}", "signedWith": "${SIGNED_WITH:-dev}", "commit": "${GITHUB_SHA}"}
+          JSON
+          cat version.json
 
       - uses: actions/upload-artifact@v4
         with:
           name: ha-tv-hub-apk
-          path: ha-tv-hub-*.apk
+          path: |
+            ha-tv-hub-*.apk
+            version.json
 
-      - name: Publish rolling dev build
-        if: github.ref == 'refs/heads/main'
-        run: cp ha-tv-hub-*.apk ha-tv-hub-dev.apk
+      - name: Publish the Beta build
+        if: github.ref == 'refs/heads/main' && env.CHANNEL == 'beta' && github.event_name == 'push'
+        run: cp "ha-tv-hub-${TVHUB_VERSION_NAME}.apk" ha-tv-hub-dev.apk
 
-      - name: Update the "dev" pre-release
-        if: github.ref == 'refs/heads/main'
+      - name: Update the "dev" pre-release (Beta channel)
+        if: github.ref == 'refs/heads/main' && env.CHANNEL == 'beta' && github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: dev
-          name: Latest dev build
+          name: Beta (latest build of main)
           prerelease: true
           make_latest: false
           body: |
-            Rolling build of the latest commit on main (${{ github.sha }}).
+            Beta build ${{ env.TVHUB_VERSION_NAME }} of ${{ github.sha }}, signed with the ${{ env.SIGNED_WITH }} key.
+            Unofficial. Not affiliated with or endorsed by Home Assistant or the Open Home Foundation.
             Direct download: https://github.com/${{ github.repository }}/releases/download/dev/ha-tv-hub-dev.apk
-          files: ha-tv-hub-dev.apk
+          files: |
+            ha-tv-hub-dev.apk
+            version.json
 
-      - name: Publish GitHub release
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish the Stable release
+        if: env.CHANNEL == 'stable'
         uses: softprops/action-gh-release@v2
         with:
-          files: ha-tv-hub-*.apk
+          tag_name: v${{ env.TVHUB_VERSION_NAME }}
+          target_commitish: ${{ github.sha }}
+          name: HA TV Hub ${{ env.TVHUB_VERSION_NAME }}
+          make_latest: true
           generate_release_notes: true
+          body: |
+            Unofficial. Not affiliated with or endorsed by Home Assistant or the Open Home Foundation.
+          files: |
+            ha-tv-hub-*.apk
+            ha-tv-hub-*.apk.sha256
+            version.json

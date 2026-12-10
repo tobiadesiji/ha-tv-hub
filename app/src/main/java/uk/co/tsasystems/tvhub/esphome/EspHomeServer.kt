@@ -78,6 +78,9 @@ class EspHomeServer(private val context: Context) {
         // No SPEAKER flag: HA sends spoken replies as URLs, which the TV plays itself.
         private const val VOICE_FEATURES = 1 or 4 or 16 or 32
 
+        private const val LIST_UPDATE = 116
+        private const val UPDATE_STATE = 117
+        private const val UPDATE_CMD = 118
         private const val NOISE_SET_KEY_REQ = 124
         private const val NOISE_SET_KEY_RESP = 125
 
@@ -121,6 +124,7 @@ class EspHomeServer(private val context: Context) {
     private val kEvent = keyFor("notification_action")
     private val kAdminUrl = keyFor("admin_url")
     private val kWakeWord = keyFor("wake_word")
+    private val kUpdate = keyFor("app_update")
     private val extraButtons = listOf(
         Triple("reload", "Reload web view", "mdi:refresh"),
         Triple("close_overlays", "Close pop-ups", "mdi:close-box-multiple"),
@@ -527,6 +531,12 @@ class EspHomeServer(private val context: Context) {
                     android.os.Handler(android.os.Looper.getMainLooper()).post { uk.co.tsasystems.tvhub.voice.VoiceAssistant.refresh() }
                 }
                 VOICE_AUDIO -> Unit // TTS audio only comes with the SPEAKER feature, which we don't use
+                UPDATE_CMD -> if (msg.fixed32(1) == kUpdate) {
+                    when (msg.varint(2).toInt()) {
+                        1 -> uk.co.tsasystems.tvhub.update.Updater.install()
+                        2 -> kotlin.concurrent.thread(isDaemon = true) { uk.co.tsasystems.tvhub.update.Updater.check() }
+                    }
+                }
                 SWITCH_CMD -> when (msg.fixed32(1)) {
                     kScreensaver -> CommandRouter.handleSet(context, "screensaver", if (msg.bool(2)) "ON" else "OFF")
                     kWakeWord -> {
@@ -585,6 +595,7 @@ class EspHomeServer(private val context: Context) {
             )
             send(LIST_BINARY_SENSOR, base("screen", "Screen", "").string(5, "power"))
             send(LIST_SWITCH, base("screensaver", "Screensaver", "").string(5, "mdi:fireplace"))
+            send(LIST_UPDATE, base("app_update", "App update", "").enumValue(7, 1).string(8, "firmware"))
             if (Prefs.voiceEnabled) {
                 send(LIST_SWITCH, base("wake_word", "Wake word", "").string(5, "mdi:account-voice"))
             }
@@ -635,6 +646,20 @@ class EspHomeServer(private val context: Context) {
             )
             send(BINARY_SENSOR_STATE, ProtoWriter().fixed32(1, kScreen).bool(2, DeviceState.screenOn.value))
             send(SWITCH_STATE, ProtoWriter().fixed32(1, kScreensaver).bool(2, DeviceState.screensaverActive.value))
+            val up = uk.co.tsasystems.tvhub.update.Updater.state.value
+            val latest = up.latest?.takeIf { up.available }
+            send(
+                UPDATE_STATE,
+                ProtoWriter().fixed32(1, kUpdate)
+                    .bool(3, up.downloading)
+                    .bool(4, up.downloading)
+                    .float(5, up.progress.toFloat())
+                    .string(6, BuildConfig.VERSION_NAME)
+                    .string(7, latest?.versionName ?: BuildConfig.VERSION_NAME)
+                    .string(8, "HA TV Hub")
+                    .string(9, latest?.notes?.take(250) ?: "")
+                    .string(10, latest?.pageUrl ?: "https://github.com/tobiadesiji/ha-tv-hub/releases"),
+            )
             if (Prefs.voiceEnabled) send(SWITCH_STATE, ProtoWriter().fixed32(1, kWakeWord).bool(2, Prefs.wakeWordEnabled))
             val vol = DeviceState.volumePercent.value
             send(
