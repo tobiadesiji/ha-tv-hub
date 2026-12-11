@@ -146,7 +146,7 @@ class HubService : LifecycleService() {
                 delay(2500)
                 if (uk.co.tsasystems.tvhub.media.UrlPlayer.state.value != uk.co.tsasystems.tvhub.media.UrlPlayer.State.PLAYING) return@collect
                 withContext(Dispatchers.IO) { uk.co.tsasystems.tvhub.music.MusicAssistant.refreshNow() }
-                val fg = DeviceState.foregroundPackage.value
+                val fg = DeviceState.foregroundPackage.value.orEmpty()
                 if (uk.co.tsasystems.tvhub.music.MusicAssistant.now.value != null && DeviceState.screenOn.value &&
                     !uk.co.tsasystems.tvhub.kiosk.Kiosk.locked && (fg.isBlank() || fg == packageName)
                 ) {
@@ -157,7 +157,7 @@ class HubService : LifecycleService() {
 
         // Kiosk mode: other apps lead back to the dashboard.
         lifecycleScope.launch {
-            DeviceState.foregroundPackage.collect { uk.co.tsasystems.tvhub.kiosk.Kiosk.onForeground(this@HubService, it) }
+            DeviceState.foregroundPackage.collect { uk.co.tsasystems.tvhub.kiosk.Kiosk.onForeground(this@HubService, it.orEmpty()) }
         }
 
         // Publish state changes.
