@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -61,6 +62,7 @@ import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import androidx.tv.material3.darkColorScheme
@@ -110,15 +112,65 @@ val Outfit = androidx.compose.ui.text.font.FontFamily(
  * animation, like Google TV, instead of snapping to the edge.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private object PivotScroll : androidx.compose.foundation.gestures.BringIntoViewSpec {
+/**
+ * Focus scrolling for the home screen. While the focused row still fits on screen with the list
+ * scrolled right to the top, the list goes to the top so the clock and weather stay in view;
+ * further down, the focused row glides to a fixed point a quarter of the way down.
+ */
+private class PivotScroll(
+    private val list: androidx.compose.foundation.lazy.LazyListState,
+) : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    private val sizes = HashMap<Int, Int>()
+
     override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> =
         androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f))
 
+    /** How far the list is scrolled from the very top, or null if it can't be worked out. */
+    private fun scrolledFromTop(): Float? {
+        val info = list.layoutInfo
+        info.visibleItemsInfo.forEach { sizes[it.index] = it.size }
+        val first = list.firstVisibleItemIndex
+        var total = list.firstVisibleItemScrollOffset
+        for (i in 0 until first) total += (sizes[i] ?: return null) + info.mainAxisItemSpacing
+        return total.toFloat()
+    }
+
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val fromTop = scrolledFromTop()
+        if (fromTop != null && offset + fromTop + size <= containerSize * 0.94f) return -fromTop
         val target = containerSize * 0.26f
         val leading = if (size <= containerSize && containerSize - target < size) containerSize - size else target
         return offset - leading
     }
+}
+
+/** Side-to-side scrolling in a row: the focused card glides just far enough to be fully in view. */
+private object RowScroll : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> =
+        androidx.compose.animation.core.tween(260, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f))
+
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val margin = containerSize * 0.04f
+        return when {
+            offset < margin -> offset - margin
+            offset + size > containerSize - margin -> offset + size - (containerSize - margin)
+            else -> 0f
+        }
+    }
+}
+
+/** Rows reach to the screen edges, so focused (enlarged) cards and their outlines aren't clipped. */
+private val RowBleed = 48.dp
+
+private fun Modifier.bleed(x: Dp) = this.layout { measurable, constraints ->
+    val extra = x.roundToPx()
+    val placeable = measurable.measure(
+        constraints.copy(
+            minWidth = constraints.minWidth + extra * 2,
+            maxWidth = if (constraints.hasBoundedWidth) constraints.maxWidth + extra * 2 else constraints.maxWidth,
+        ),
+    )
+    layout(placeable.width - extra * 2, placeable.height) { placeable.place(-extra, 0) }
 }
 
 private object ArtCache {
@@ -203,9 +255,12 @@ fun LauncherScreen(
         ThemeBackground(theme, config.wallpaper)
         AmbientArt(ambient)
 
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        val pivot = remember(listState) { PivotScroll(listState) }
         @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides PivotScroll) {
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides pivot) {
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 48.dp, vertical = 28.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -567,7 +622,13 @@ internal fun weatherLine(it: EntityState): String {
 
 @Composable
 private fun GlanceRow(items: List<HaTile>, states: Map<String, EntityState>, theme: HubTheme) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides RowScroll) {
+    LazyRow(
+        modifier = Modifier.bleed(RowBleed),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(horizontal = RowBleed),
+    ) {
         items(items) { t ->
             val st = states[t.entity]
             Row(
@@ -583,6 +644,7 @@ private fun GlanceRow(items: List<HaTile>, states: Map<String, EntityState>, the
                 Text(describe(st), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = theme.text, maxLines = 1)
             }
         }
+    }
     }
 }
 
@@ -600,11 +662,15 @@ private fun Section(title: String?, theme: HubTheme, hint: String? = null, conte
                 }
             }
         }
+        @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides RowScroll) {
         LazyRow(
+            modifier = Modifier.bleed(RowBleed),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
-            contentPadding = PaddingValues(vertical = 10.dp, horizontal = 4.dp),
+            contentPadding = PaddingValues(vertical = 10.dp, horizontal = RowBleed + 4.dp),
             content = content,
         )
+        }
     }
 }
 
@@ -704,7 +770,7 @@ private fun TileCard(
         border = surfaceBorder(theme),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
     ) {
-        Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.SpaceBetween) {
             // Lights show their colour when on; anything off is dimmed, like Home Assistant's tiles.
             val rgb = state?.attributes?.optJSONArray("rgb_color")
             val iconColor = when {
@@ -714,15 +780,16 @@ private fun TileCard(
                 else -> theme.muted
             }
             val badge = if (iconColor == Color.Unspecified) theme.accent else iconColor
+            val badgeSize = if (look.card.height < 100.dp) 28.dp else if (look.card.height < 125.dp) 36.dp else 44.dp
             Box(
-                Modifier.size(48.dp).background(if (on) badge.copy(alpha = 0.22f) else theme.text.copy(alpha = 0.07f), CircleShape),
+                Modifier.size(badgeSize).background(if (on) badge.copy(alpha = 0.22f) else theme.text.copy(alpha = 0.07f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                HaIcon(icon, 26.sp, if (on) badge else theme.muted)
+                HaIcon(icon, (badgeSize.value * 0.56f).sp, if (on) badge else theme.muted)
             }
             Column {
-                Text(name, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(describe(state), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                Text(name, fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(describe(state), fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = LocalContentColor.current.copy(alpha = 0.75f))
             }
         }
     }
@@ -741,7 +808,7 @@ private fun ActionCard(icon: String, label: String, look: Look, modifier: Modifi
     ) {
         Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
             HaIcon(icon, 30.sp, theme.accent)
-            Text(label, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(label, fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
