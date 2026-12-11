@@ -447,7 +447,7 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
     private val adminKeys = listOf(
         Prefs.DEVICE_NAME, Prefs.HA_URL, Prefs.INTEGRATION, Prefs.MQTT_HOST, Prefs.MQTT_PORT, Prefs.MQTT_USER,
         Prefs.MQTT_TLS, Prefs.CAMERA_URL_TEMPLATE, Prefs.LAUNCHER_CONFIG_URL, Prefs.SCREENSAVER_MODE,
-        Prefs.SCREENSAVER_URL, Prefs.WEATHER_ENTITY, Prefs.HOME_OVERRIDE, Prefs.ADMIN_PORT,
+        Prefs.SCREENSAVER_URL, Prefs.WEATHER_ENTITY, Prefs.HOME_OVERRIDE, Prefs.ADMIN_PORT, Prefs.DASHBOARD_KIOSK,
     )
 
     private fun settings(): JSONObject {

@@ -43,6 +43,7 @@ object Prefs {
     const val AUTO_UPDATE = "auto_update"
     const val REMOTE_EVENTS = "remote_events"
     const val REMOTE_CAPTURE = "remote_capture"
+    const val DASHBOARD_KIOSK = "dashboard_kiosk"
 
     /** Keys that can be provisioned/edited (string form). */
     val EDITABLE_KEYS = listOf(
@@ -50,7 +51,7 @@ object Prefs {
         DEVICE_NAME, NODE_ID, CAMERA_URL_TEMPLATE, LAUNCHER_CONFIG_URL,
         SCREENSAVER_MODE, SCREENSAVER_URL, WEATHER_ENTITY, HOME_OVERRIDE, INTEGRATION, ADMIN_PORT,
         VOICE_ENABLED, WAKE_WORD_ENABLED, WAKE_WORD, WAKE_WORDS, WAKE_SENSITIVITY, VOICE_REMOTE_KEY, VOICE_CHIME,
-        UPDATE_CHANNEL, AUTO_UPDATE, REMOTE_EVENTS, REMOTE_CAPTURE,
+        UPDATE_CHANNEL, AUTO_UPDATE, REMOTE_EVENTS, REMOTE_CAPTURE, DASHBOARD_KIOSK,
     )
 
     private lateinit var sp: SharedPreferences
@@ -228,6 +229,11 @@ object Prefs {
         get() = bool(AUTO_UPDATE, false)
         set(v) = put(AUTO_UPDATE, v.toString())
 
+    /** Hide Home Assistant's header and sidebar on dashboards shown on the TV. */
+    var dashboardKiosk: Boolean
+        get() = bool(DASHBOARD_KIOSK, true)
+        set(v) = put(DASHBOARD_KIOSK, v.toString())
+
     /** Send remote button presses to Home Assistant (needs the accessibility service). */
     var remoteEvents: Boolean
         get() = bool(REMOTE_EVENTS, false)
@@ -262,6 +268,7 @@ object Prefs {
         UPDATE_CHANNEL -> updateChannel
         AUTO_UPDATE -> autoUpdate.toString()
         REMOTE_EVENTS -> remoteEvents.toString()
+        DASHBOARD_KIOSK -> dashboardKiosk.toString()
         REMOTE_CAPTURE -> remoteCapture.joinToString(",")
         else -> getRaw(key)
     }

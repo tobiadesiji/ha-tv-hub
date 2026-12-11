@@ -39,6 +39,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.collectAsState
+import androidx.tv.material3.Glow
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -125,6 +130,8 @@ fun LauncherScreen(
     val sections = config.sections
 
     var detailTile by remember { mutableStateOf<HaTile?>(null) }
+    var ambient by remember { mutableStateOf<ImageBitmap?>(null) }
+    val nowPlaying by uk.co.tsasystems.tvhub.media.MediaWatcher.now.collectAsState()
     var appOptions by remember { mutableStateOf<AppEntry?>(null) }
     var showHidden by remember { mutableStateOf(false) }
 
@@ -152,13 +159,14 @@ fun LauncherScreen(
 
     Box(Modifier.fillMaxSize()) {
         ThemeBackground(theme, config.wallpaper)
+        AmbientArt(ambient)
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 48.dp, vertical = 28.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item { Header(title, weatherId?.let { states[it] }, theme) }
+            item { Hero(title, weatherId?.let { states[it] }, nowPlaying, theme) }
 
             for (section in sections) when (section) {
                 "glance" -> if (config.glance.isNotEmpty()) item { GlanceRow(config.glance, states, theme) }
@@ -166,13 +174,13 @@ fun LauncherScreen(
                 "favourites" -> if (pinned.isNotEmpty()) item {
                     Section("Favourites", theme) {
                         itemsIndexed(pinned) { i, app ->
-                            AppCard(app, look, Modifier.initialFocus("favourites", i), { appOptions = app }) { onApp(app) }
+                            AppCard(app, look, Modifier.initialFocus("favourites", i), { appOptions = app }, { ambient = it }) { onApp(app) }
                         }
                     }
                 }
 
                 "tiles" -> if (config.tiles.isNotEmpty()) item {
-                    Section("Home  ·  hold OK for more controls", theme) {
+                    Section("Home", theme, hint = "Hold OK for more controls") {
                         itemsIndexed(config.tiles) { i, tile ->
                             val state = states[tile.entity]
                             TileCard(
@@ -188,14 +196,14 @@ fun LauncherScreen(
                 }
 
                 "dashboards" -> item {
-                    Section("Dashboards & settings", theme) {
+                    Section("Dashboards and settings", theme) {
                         itemsIndexed(config.dashboards) { i, d ->
-                            ActionCard("▦", d.name, look, Modifier.initialFocus("dashboards", i)) { onDashboard(d.path) }
+                            ActionCard("mdi:view-dashboard-variant", d.name, look, Modifier.initialFocus("dashboards", i)) { onDashboard(d.path) }
                         }
                         item {
-                            ActionCard("⚙", "TV Hub settings", look, if (config.dashboards.isEmpty()) Modifier.initialFocus("dashboards", 0) else Modifier) { onSettings() }
+                            ActionCard("mdi:cog", "TV Hub settings", look, if (config.dashboards.isEmpty()) Modifier.initialFocus("dashboards", 0) else Modifier) { onSettings() }
                         }
-                        item { ActionCard("☰", "Android settings", look, Modifier) { onSystemSettings() } }
+                        item { ActionCard("mdi:android", "Android settings", look, Modifier) { onSystemSettings() } }
                     }
                 }
 
@@ -203,12 +211,12 @@ fun LauncherScreen(
                     val rows = others.chunked(6)
                     rows.forEachIndexed { rowIndex, row ->
                         item {
-                            Section(if (rowIndex == 0) "Apps  ·  hold OK to favourite or hide" else null, theme) {
+                            Section(if (rowIndex == 0) "Apps" else null, theme, hint = if (rowIndex == 0) "Hold OK to favourite or hide" else null) {
                                 itemsIndexed(row) { i, app ->
-                                    AppCard(app, look, Modifier.initialFocus("apps", rowIndex * 6 + i), { appOptions = app }) { onApp(app) }
+                                    AppCard(app, look, Modifier.initialFocus("apps", rowIndex * 6 + i), { appOptions = app }, { ambient = it }) { onApp(app) }
                                 }
                                 if (rowIndex == rows.lastIndex && hiddenApps.isNotEmpty()) item {
-                                    ActionCard("◌", "Hidden apps (${hiddenApps.size})", look, Modifier) { showHidden = true }
+                                    ActionCard("mdi:eye-off-outline", "Hidden apps (${hiddenApps.size})", look, Modifier) { showHidden = true }
                                 }
                             }
                         }
@@ -216,7 +224,7 @@ fun LauncherScreen(
                     if (rows.isEmpty() && hiddenApps.isNotEmpty()) item {
                         Section("Apps", theme) {
                             item {
-                                ActionCard("◌", "Hidden apps (${hiddenApps.size})", look, Modifier.initialFocus("apps", 0)) { showHidden = true }
+                                ActionCard("mdi:eye-off-outline", "Hidden apps (${hiddenApps.size})", look, Modifier.initialFocus("apps", 0)) { showHidden = true }
                             }
                         }
                     }
@@ -226,8 +234,8 @@ fun LauncherScreen(
             // Settings stay reachable even when the dashboards section is turned off.
             if ("dashboards" !in sections) item {
                 Section(null, theme) {
-                    item { ActionCard("⚙", "TV Hub settings", look, Modifier.initialFocus("system", 0)) { onSettings() } }
-                    item { ActionCard("☰", "Android settings", look, Modifier) { onSystemSettings() } }
+                    item { ActionCard("mdi:cog", "TV Hub settings", look, Modifier.initialFocus("system", 0)) { onSettings() } }
+                    item { ActionCard("mdi:android", "Android settings", look, Modifier) { onSystemSettings() } }
                 }
             }
         }
@@ -341,7 +349,7 @@ internal suspend fun loadImage(url: String): ImageBitmap? = withContext(Dispatch
 // ------------------------------------------------------------------ header & glance
 
 @Composable
-private fun Header(title: String, weather: EntityState?, theme: HubTheme) {
+private fun Hero(title: String, weather: EntityState?, np: uk.co.tsasystems.tvhub.media.NowPlaying, theme: HubTheme) {
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
             value = System.currentTimeMillis()
@@ -350,14 +358,100 @@ private fun Header(title: String, weather: EntityState?, theme: HubTheme) {
     }
     val time = remember(now) { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now)) }
     val date = remember(now) { SimpleDateFormat("EEEE d MMMM", Locale.getDefault()).format(Date(now)) }
-    val weatherText = weather?.let { weatherLine(it) }
+    val hour = remember(now) { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
+    val greeting = when (hour) {
+        in 5..11 -> "Good morning"
+        in 12..17 -> "Good afternoon"
+        else -> "Good evening"
+    }
 
-    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.Bottom) {
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 34.sp, fontWeight = FontWeight.SemiBold, color = theme.text)
-            Text(listOfNotNull(date, weatherText).joinToString("   ·   "), fontSize = 18.sp, color = theme.muted)
+            if (title.isNotBlank()) Text(title, fontSize = 20.sp, fontWeight = FontWeight.Medium, color = theme.accent)
+            Text(
+                time,
+                fontSize = 112.sp,
+                fontWeight = FontWeight.ExtraLight,
+                letterSpacing = (-3).sp,
+                lineHeight = 112.sp,
+                color = theme.text,
+            )
+            Text("$greeting. $date", fontSize = 20.sp, color = theme.muted)
         }
-        Text(time, fontSize = 56.sp, fontWeight = FontWeight.Light, color = theme.text)
+        if (np.state != uk.co.tsasystems.tvhub.media.NowPlaying.State.IDLE && np.title.isNotBlank()) {
+            NowPlayingCard(np, theme)
+            Spacer(Modifier.width(36.dp))
+        }
+        if (weather != null) {
+            Column(horizontalAlignment = Alignment.End) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    HaIcon(HaIcons.resolve(null, weather.entityId, weather), 60.sp, theme.accent)
+                    Spacer(Modifier.width(12.dp))
+                    val t = weather.attributes.optDouble("temperature", Double.NaN)
+                    if (!t.isNaN()) {
+                        Text("${t.roundToInt()}°", fontSize = 64.sp, fontWeight = FontWeight.Light, color = theme.text)
+                    }
+                }
+                Text(
+                    weather.state.replace('-', ' ').replace('_', ' ').replaceFirstChar { it.uppercase() },
+                    fontSize = 18.sp,
+                    color = theme.muted,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NowPlayingCard(np: uk.co.tsasystems.tvhub.media.NowPlaying, theme: HubTheme) {
+    val playing = np.state == uk.co.tsasystems.tvhub.media.NowPlaying.State.PLAYING
+    Surface(
+        onClick = { uk.co.tsasystems.tvhub.media.MediaWatcher.command("play_pause") },
+        modifier = Modifier.width(440.dp).height(112.dp),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(theme.radius)),
+        colors = surfaceColors(theme),
+        border = surfaceBorder(theme),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
+    ) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            HaIcon(if (playing) "mdi:pause-circle" else "mdi:play-circle", 46.sp, theme.accent)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    (if (playing) "Playing on " else "Paused on ") + np.appLabel,
+                    fontSize = 13.sp, color = theme.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Text(np.title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (np.artist.isNotBlank()) {
+                    Text(np.artist, fontSize = 15.sp, color = theme.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+/** The focused app's banner, blurred and darkened, behind the whole home screen. */
+@Composable
+private fun AmbientArt(img: ImageBitmap?) {
+    androidx.compose.animation.Crossfade(
+        targetState = img,
+        animationSpec = androidx.compose.animation.core.tween(700),
+        label = "ambient",
+    ) { art ->
+        if (art != null) {
+            Box(Modifier.fillMaxSize()) {
+                Image(
+                    art, null,
+                    Modifier.fillMaxSize().blur(60.dp).graphicsLayer { alpha = 0.5f },
+                    contentScale = ContentScale.Crop,
+                )
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.35f), Color.Black.copy(alpha = 0.8f))),
+                    ),
+                )
+            }
+        }
     }
 }
 
@@ -392,16 +486,16 @@ private fun GlanceRow(items: List<HaTile>, states: Map<String, EntityState>, the
 // ------------------------------------------------------------------ rows & cards
 
 @Composable
-private fun Section(title: String?, theme: HubTheme, content: LazyListScope.() -> Unit) {
+private fun Section(title: String?, theme: HubTheme, hint: String? = null, content: LazyListScope.() -> Unit) {
     Column {
         if (title != null) {
-            Text(
-                title,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Medium,
-                color = theme.muted,
-                modifier = Modifier.padding(bottom = 4.dp),
-            )
+            Row(Modifier.padding(start = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.Bottom) {
+                Text(title, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = theme.text.copy(alpha = 0.92f))
+                if (hint != null) {
+                    Spacer(Modifier.width(14.dp))
+                    Text(hint, fontSize = 14.sp, color = theme.muted, modifier = Modifier.padding(bottom = 3.dp))
+                }
+            }
         }
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -426,7 +520,14 @@ private fun surfaceBorder(theme: HubTheme) = ClickableSurfaceDefaults.border(
 )
 
 @Composable
-private fun AppCard(app: AppEntry, look: Look, modifier: Modifier, onLongClick: () -> Unit, onClick: () -> Unit) {
+private fun AppCard(
+    app: AppEntry,
+    look: Look,
+    modifier: Modifier,
+    onLongClick: () -> Unit,
+    onAmbient: (ImageBitmap?) -> Unit = {},
+    onClick: () -> Unit,
+) {
     val context = LocalContext.current
     val theme = look.theme
     val art by produceState(ArtCache.map[app.packageName], app.packageName) {
@@ -443,11 +544,15 @@ private fun AppCard(app: AppEntry, look: Look, modifier: Modifier, onLongClick: 
         Surface(
             onClick = onClick,
             onLongClick = onLongClick,
-            modifier = modifier.size(width = look.card.width, height = look.card.height),
+            modifier = modifier
+                .size(width = look.card.width, height = look.card.height)
+                // The focused app's banner tints the whole screen behind it.
+                .onFocusChanged { if (it.isFocused) onAmbient(art?.first?.takeIf { art?.second == true }) },
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(theme.radius)),
             colors = surfaceColors(theme),
             border = surfaceBorder(theme),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
+            glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(theme.accent.copy(alpha = 0.55f), 18.dp)),
         ) {
             val bitmap = art?.first
             if (bitmap != null && art?.second == true) {
@@ -505,7 +610,13 @@ private fun TileCard(
                 on -> Color.Unspecified
                 else -> theme.muted
             }
-            HaIcon(icon, 30.sp, iconColor)
+            val badge = if (iconColor == Color.Unspecified) theme.accent else iconColor
+            Box(
+                Modifier.size(48.dp).background(if (on) badge.copy(alpha = 0.22f) else theme.text.copy(alpha = 0.07f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                HaIcon(icon, 26.sp, if (on) badge else theme.muted)
+            }
             Column {
                 Text(name, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(describe(state), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
@@ -526,7 +637,7 @@ private fun ActionCard(icon: String, label: String, look: Look, modifier: Modifi
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
     ) {
         Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Text(icon, fontSize = 26.sp, color = theme.accent)
+            HaIcon(icon, 30.sp, theme.accent)
             Text(label, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }

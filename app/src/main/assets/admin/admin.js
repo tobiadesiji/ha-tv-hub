@@ -281,6 +281,10 @@ async function initHome() {
   $('#add-glance').addEventListener('click', () => { layout.glance.push({ entity: '', name: '', icon: '' }); renderEntityRows('#l-glance', layout.glance, 'sensor.outside_temperature', 'Label (optional)', 'No chips yet.', true); });
   loadMdi().then(() => renderTiles());
   initTileEditor();
+  api('settings').then((st) => { $('#l-kiosk').checked = st.dashboard_kiosk !== 'false'; });
+  $('#l-kiosk').addEventListener('change', async () => {
+    try { await api('settings', { dashboard_kiosk: String($('#l-kiosk').checked) }); toast('Saved. Reopen the dashboard on the TV.'); } catch (e) { toast(e.message, true); }
+  });
   $('#add-dash').addEventListener('click', () => { layout.dashboards.push({ name: '', path: '/lovelace/' }); renderDashboards(true); });
   $('#save-home').addEventListener('click', saveHome);
 }

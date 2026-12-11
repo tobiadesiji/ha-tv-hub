@@ -53,6 +53,47 @@ object HaWebView {
         """.trimIndent()
     }
 
+    /**
+     * Hides Home Assistant's top bar and sidebar so a dashboard fills the TV (like kiosk mode).
+     * The frontend keeps these in shadow DOM and re-renders them, so styles are re-applied as it changes.
+     */
+    private fun kioskScript(): String? {
+        if (!Prefs.dashboardKiosk) return null
+        val origin = origin(Prefs.haUrl) ?: return null
+        return """
+            (function () {
+              if (location.origin !== ${JSONObject.quote(origin)} || window.__tvhubKiosk) return;
+              window.__tvhubKiosk = true;
+              function style(root, id, css) {
+                if (!root || root.getElementById && root.getElementById(id)) return;
+                var s = document.createElement('style'); s.id = id; s.textContent = css; root.appendChild(s);
+              }
+              function q(root, sel) { return root && root.querySelector ? root.querySelector(sel) : null; }
+              function apply() {
+                try {
+                  var ha = document.querySelector('home-assistant');
+                  var main = q(ha && ha.shadowRoot, 'home-assistant-main');
+                  var mr = main && main.shadowRoot;
+                  style(mr, 'tvhub-k1', 'ha-sidebar{display:none!important} ha-drawer{--mdc-drawer-width:0px!important}');
+                  var drawer = q(mr, 'ha-drawer');
+                  style(drawer && drawer.shadowRoot, 'tvhub-k2',
+                    '.mdc-drawer{display:none!important} .mdc-drawer-app-content{margin-left:0!important;padding-left:0!important}');
+                  if (drawer) drawer.style.setProperty('--mdc-drawer-width', '0px');
+                  var panel = q(q(mr, 'partial-panel-resolver'), 'ha-panel-lovelace') || q(mr, 'ha-panel-lovelace');
+                  var root = q(panel && panel.shadowRoot, 'hui-root');
+                  var rr = root && root.shadowRoot;
+                  style(rr, 'tvhub-k3',
+                    '.header,.toolbar,app-header{display:none!important} :host{--header-height:0px!important}' +
+                    ' #view,hui-view-container{padding-top:0!important;margin-top:0!important;min-height:100vh!important}');
+                  if (root) root.style.setProperty('--header-height', '0px');
+                } catch (e) {}
+              }
+              apply();
+              setInterval(apply, 800);
+            })();
+        """.trimIndent()
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     fun create(context: Context, onPageReady: ((String) -> Unit)? = null): WebView {
         val wv = WebView(context)
@@ -74,6 +115,11 @@ object HaWebView {
             WebViewCompat.addDocumentStartJavaScript(wv, script!!, setOf("*"))
         }
 
+        val kiosk = kioskScript()
+        if (kiosk != null && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(wv, "document.addEventListener('DOMContentLoaded', function(){ $kiosk });", setOf("*"))
+        }
+
         wv.webChromeClient = WebChromeClient()
         wv.webViewClient = object : WebViewClient() {
             private var retriedAuth = false
@@ -91,6 +137,7 @@ object HaWebView {
                     }
                     return
                 }
+                if (kiosk != null) view.evaluateJavascript(kiosk, null)
                 onPageReady?.invoke(url)
             }
         }
