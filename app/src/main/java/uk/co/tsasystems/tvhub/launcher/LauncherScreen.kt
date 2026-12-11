@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.focus.FocusRequester
@@ -541,11 +542,11 @@ private fun Hero(title: String, weather: EntityState?, np: uk.co.tsasystems.tvhu
             )
             Text("$greeting. $date", fontSize = 20.sp, color = theme.muted)
         }
-        if (np.state != uk.co.tsasystems.tvhub.media.NowPlaying.State.IDLE && np.title.isNotBlank()) {
-            NowPlayingCard(np, theme)
-            Spacer(Modifier.width(36.dp))
-        }
-        if (weather != null) {
+        val showNp = np.state != uk.co.tsasystems.tvhub.media.NowPlaying.State.IDLE && np.title.isNotBlank()
+        if (weather != null || showNp) Spacer(Modifier.width(32.dp))
+        // Right-hand column: the weather, with what's playing underneath it.
+        Column(horizontalAlignment = Alignment.End) {
+          if (weather != null) {
             Column(horizontalAlignment = Alignment.End) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     HaIcon(HaIcons.resolve(null, weather.entityId, weather), 60.sp, theme.accent)
@@ -555,38 +556,64 @@ private fun Hero(title: String, weather: EntityState?, np: uk.co.tsasystems.tvhu
                         Text("${t.roundToInt()}°", fontSize = 64.sp, fontWeight = FontWeight.Light, color = theme.text)
                     }
                 }
-                Text(
-                    weather.state.replace('-', ' ').replace('_', ' ').replaceFirstChar { it.uppercase() },
-                    fontSize = 18.sp,
-                    color = theme.muted,
-                )
+                Text(conditionText(weather.state), fontSize = 18.sp, color = theme.muted)
             }
+          }
+          if (showNp) {
+            if (weather != null) Spacer(Modifier.height(14.dp))
+            NowPlayingCard(np, theme)
+          }
         }
     }
+}
+
+/** Home Assistant's weather states in plain words ("partlycloudy" → "Partly cloudy"). */
+internal fun conditionText(state: String): String = when (state) {
+    "partlycloudy" -> "Partly cloudy"
+    "clear-night" -> "Clear"
+    "lightning" -> "Thunder"
+    "lightning-rainy" -> "Thunderstorms"
+    "snowy-rainy" -> "Sleet"
+    "windy-variant" -> "Windy and cloudy"
+    "exceptional" -> "Severe weather"
+    else -> state.replace('-', ' ').replace('_', ' ').replaceFirstChar { it.uppercase() }
 }
 
 @Composable
 private fun NowPlayingCard(np: uk.co.tsasystems.tvhub.media.NowPlaying, theme: HubTheme) {
     val playing = np.state == uk.co.tsasystems.tvhub.media.NowPlaying.State.PLAYING
+    val sessionArt by uk.co.tsasystems.tvhub.media.MediaWatcher.art.collectAsState()
+    val uriArt by produceState<ImageBitmap?>(null, np.artUri) {
+        value = np.artUri.takeIf { it.startsWith("http") }?.let { loadImage(it) }
+    }
+    val art = sessionArt?.asImageBitmap() ?: uriArt
     Surface(
         onClick = { uk.co.tsasystems.tvhub.media.MediaWatcher.command("play_pause") },
-        modifier = Modifier.width(440.dp).height(112.dp),
+        modifier = Modifier.width(400.dp).height(84.dp),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(theme.radius)),
         colors = surfaceColors(theme),
         border = surfaceBorder(theme),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
     ) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-            HaIcon(if (playing) "mdi:pause-circle" else "mdi:play-circle", 46.sp, theme.accent)
+        Row(Modifier.fillMaxSize().padding(start = 10.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(64.dp).clip(RoundedCornerShape(theme.radius - 4.dp)).background(theme.text.copy(alpha = 0.08f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (art != null) Image(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                // Play or pause shows over the artwork.
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (art != null) 0.35f else 0f)))
+                HaIcon(if (playing) "mdi:pause" else "mdi:play", 28.sp, if (art != null) Color.White else theme.accent)
+            }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     (if (playing) "Playing on " else "Paused on ") + np.appLabel,
-                    fontSize = 13.sp, color = theme.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    fontSize = 12.sp, lineHeight = 15.sp, color = theme.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                Text(np.title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(np.title, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (np.artist.isNotBlank()) {
-                    Text(np.artist, fontSize = 15.sp, color = theme.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(np.artist, fontSize = 14.sp, lineHeight = 17.sp, color = theme.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -782,7 +809,7 @@ private fun AmbientArt(img: ImageBitmap?) {
 internal fun weatherLine(it: EntityState): String {
     val t = it.attributes.optDouble("temperature", Double.NaN)
     val unit = it.attributes.optString("temperature_unit", "°")
-    val cond = it.state.replace('-', ' ').replace('_', ' ').replaceFirstChar { c -> c.uppercase() }
+    val cond = conditionText(it.state)
     return if (t.isNaN()) cond else "${t.roundToInt()}$unit · $cond"
 }
 

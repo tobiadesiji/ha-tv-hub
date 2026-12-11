@@ -318,7 +318,7 @@ class ScreensaverContent(private val context: Context) {
     private fun weatherText(s: EntityState): String {
         val temp = s.attributes.optDouble("temperature", Double.NaN)
         val unit = s.attributes.optString("temperature_unit", "°")
-        val cond = s.state.replace('-', ' ').replace('_', ' ').replaceFirstChar { it.uppercase() }
+        val cond = uk.co.tsasystems.tvhub.launcher.conditionText(s.state)
         return if (temp.isNaN()) cond else "${temp.roundToInt()}$unit  ·  $cond"
     }
 
