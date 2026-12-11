@@ -68,17 +68,30 @@ class ScreensaverContent(private val context: Context) {
             else -> clock()
         }
         root.addView(base, FrameLayout.LayoutParams(MATCH, MATCH))
+        // Corner overlays: the small clock and the now-playing card. Two in one place stack up.
+        val places = LinkedHashMap<String, LinearLayout>()
+        fun place(position: String): LinearLayout = places.getOrPut(position) {
+            LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = horizontalGravity(position)
+                root.addView(this, FrameLayout.LayoutParams(WRAP, WRAP, gravityFor(position)).apply {
+                    setMargins(dp(40), dp(32), dp(40), dp(36))
+                })
+            }
+        }
         if (cfg.mode !in setOf("clock", "black") && cfg.overlayClock) {
-            root.addView(overlay(), FrameLayout.LayoutParams(WRAP, WRAP, gravityFor(cfg.overlayPosition)).apply {
-                setMargins(dp(40), dp(32), dp(40), dp(32))
-            })
+            place(cfg.overlayPosition).addView(overlay())
         }
         if (cfg.showMusic && cfg.mode != "black") {
-            val pos = if (cfg.overlayClock && cfg.mode != "clock" && cfg.overlayPosition == "bottom_left") Gravity.BOTTOM or Gravity.END
-                else Gravity.BOTTOM or Gravity.START
-            root.addView(musicCard(), FrameLayout.LayoutParams(WRAP, WRAP, pos).apply {
-                setMargins(dp(40), dp(32), dp(40), dp(36))
-            })
+            val box = place(cfg.musicPosition)
+            val card = musicCard()
+            val gap = LinearLayout.LayoutParams(WRAP, WRAP).apply {
+                if (box.childCount > 0) {
+                    if (cfg.musicPosition.startsWith("top")) topMargin = dp(18) else bottomMargin = dp(18)
+                }
+            }
+            // At the top the card goes under the clock; at the bottom, above it.
+            if (cfg.musicPosition.startsWith("top")) box.addView(card, gap) else box.addView(card, 0, gap)
         }
         if (cfg.dim > 0) {
             root.addView(View(context).apply { setBackgroundColor(Color.argb(cfg.dim * 255 / 100, 0, 0, 0)) }, FrameLayout.LayoutParams(MATCH, MATCH))
@@ -101,10 +114,18 @@ class ScreensaverContent(private val context: Context) {
 
     private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), context.resources.displayMetrics).toInt()
 
+    private fun horizontalGravity(p: String) = when {
+        p.endsWith("left") -> Gravity.START
+        p.endsWith("center") -> Gravity.CENTER_HORIZONTAL
+        else -> Gravity.END
+    }
+
     private fun gravityFor(p: String) = when (p) {
         "top_left" -> Gravity.TOP or Gravity.START
+        "top_center" -> Gravity.TOP or Gravity.CENTER_HORIZONTAL
         "top_right" -> Gravity.TOP or Gravity.END
         "bottom_left" -> Gravity.BOTTOM or Gravity.START
+        "bottom_center" -> Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
         else -> Gravity.BOTTOM or Gravity.END
     }
 

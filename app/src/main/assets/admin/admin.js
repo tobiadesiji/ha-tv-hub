@@ -660,7 +660,7 @@ async function saveHome() {
 
 // ------------------------------------------------------------------ Screensaver
 
-const SS_FIELDS = ['clock_style', 'photo_seconds', 'photo_fit', 'ken_burns', 'image_refresh_seconds', 'camera_stream', 'overlay_position', 'idle_minutes', 'skip_when_playing'];
+const SS_FIELDS = ['clock_style', 'photo_seconds', 'photo_fit', 'ken_burns', 'image_refresh_seconds', 'camera_stream', 'overlay_position', 'idle_minutes', 'skip_when_playing', 'music_position'];
 const SS_CHECKS = ['show_date', 'show_weather', 'show_glance', 'overlay_clock', 'show_music'];
 
 async function initScreensaver() {

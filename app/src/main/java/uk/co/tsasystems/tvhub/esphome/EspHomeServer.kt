@@ -145,6 +145,8 @@ class EspHomeServer(private val context: Context) {
     private val kMediaApp = keyFor("media_app")
     private val kRemoteButton = keyFor("remote_button")
     private val kKiosk = keyFor("kiosk_mode")
+    private val kSsMusic = keyFor("screensaver_now_playing")
+    private val kSsMusicPos = keyFor("screensaver_now_playing_position")
     private val kKioskPage = keyFor("kiosk_page")
     private val kCurrentPage = keyFor("current_page")
     private val kScreenshot = keyFor("screenshot")
@@ -595,6 +597,11 @@ class EspHomeServer(private val context: Context) {
                         pushStates()
                     }
                     kScreensaver -> CommandRouter.handleSet(context, "screensaver", if (msg.bool(2)) "ON" else "OFF")
+                    kSsMusic -> {
+                        uk.co.tsasystems.tvhub.screensaver.ScreensaverConfig.save(JSONObject().put("show_music", msg.bool(2)))
+                        uk.co.tsasystems.tvhub.screensaver.ScreensaverActivity.refresh()
+                        pushStates()
+                    }
                     kKiosk -> {
                         uk.co.tsasystems.tvhub.kiosk.Kiosk.enabled = msg.bool(2)
                         if (msg.bool(2)) CommandRouter.run(context, JSONObject().put("action", "go_to_dashboard"))
@@ -617,6 +624,12 @@ class EspHomeServer(private val context: Context) {
                     kLaunchApp -> CommandRouter.handleSet(context, "launch_app", msg.string(2))
                     kDashboard -> CommandRouter.handleSet(context, "dashboard", msg.string(2))
                     kShowCamera -> uk.co.tsasystems.tvhub.overlay.CameraCatalog.show(context, msg.string(2))
+                    kSsMusicPos -> {
+                        val id = uk.co.tsasystems.tvhub.screensaver.ScreensaverConfig.POSITIONS.entries.firstOrNull { it.value == msg.string(2) }?.key
+                        if (id != null) uk.co.tsasystems.tvhub.screensaver.ScreensaverConfig.save(JSONObject().put("music_position", id))
+                        uk.co.tsasystems.tvhub.screensaver.ScreensaverActivity.refresh()
+                        pushStates()
+                    }
                 }
                 TEXT_CMD -> when (msg.fixed32(1)) {
                     kOpenUrl -> CommandRouter.handleSet(context, "open_url", msg.string(2))
@@ -757,6 +770,12 @@ class EspHomeServer(private val context: Context) {
                 base("stay_connected", "Stay connected in standby", "").string(5, "mdi:lan-connect").enumValue(8, 1),
             )
             send(LIST_SWITCH, base("screensaver", "Screensaver", "").string(5, "mdi:fireplace"))
+            send(LIST_SWITCH, base("screensaver_now_playing", "Screensaver now playing", "").string(5, "mdi:music-box-outline").enumValue(8, 1))
+            send(
+                LIST_SELECT,
+                base("screensaver_now_playing_position", "Screensaver now playing position", "").string(5, "mdi:arrange-bring-to-front")
+                    .strings(6, uk.co.tsasystems.tvhub.screensaver.ScreensaverConfig.POSITIONS.values.toList()).enumValue(8, 1),
+            )
             send(LIST_UPDATE, base("app_update", "App update", "").enumValue(7, 1).string(8, "firmware"))
             if (Prefs.voiceEnabled) {
                 send(LIST_SWITCH, base("wake_word", "Wake word", "").string(5, "mdi:account-voice"))
@@ -828,6 +847,10 @@ class EspHomeServer(private val context: Context) {
             )
             send(BINARY_SENSOR_STATE, ProtoWriter().fixed32(1, kScreen).bool(2, DeviceState.screenOn.value))
             send(SWITCH_STATE, ProtoWriter().fixed32(1, kScreensaver).bool(2, DeviceState.screensaverActive.value))
+            uk.co.tsasystems.tvhub.screensaver.ScreensaverConfig.load().let { ss ->
+                send(SWITCH_STATE, ProtoWriter().fixed32(1, kSsMusic).bool(2, ss.showMusic))
+                send(SELECT_STATE, ProtoWriter().fixed32(1, kSsMusicPos).string(2, uk.co.tsasystems.tvhub.screensaver.ScreensaverConfig.POSITIONS[ss.musicPosition] ?: "Bottom left"))
+            }
             send(SWITCH_STATE, ProtoWriter().fixed32(1, kPower).bool(2, DeviceState.screenOn.value))
             send(SWITCH_STATE, ProtoWriter().fixed32(1, kStayConnected).bool(2, uk.co.tsasystems.tvhub.service.PowerControl.stayConnected))
             val np = uk.co.tsasystems.tvhub.media.MediaWatcher.now.value

@@ -250,9 +250,15 @@
         </div>
 
         <h2>Now playing</h2>
-        <p class="sub">A card with the album art, song and artist. It shows what's playing on this TV (music apps and casting), or else on a Home Assistant speaker.</p>
+        <p class="sub">A card with the album art, song and artist. It shows what's playing on this TV (music apps and casting), or else on a Home Assistant speaker. If it shares a corner with the small clock, the two stack.</p>
         <div class="field-row">
           <label class="check"><input type="checkbox" id="ss-show_music"> Show what's playing</label>
+          <label>Position
+            <select id="ss-music_position">
+              <option value="top_left">Top left</option><option value="top_center">Top centre</option><option value="top_right">Top right</option>
+              <option value="bottom_left">Bottom left</option><option value="bottom_center">Bottom centre</option><option value="bottom_right">Bottom right</option>
+            </select>
+          </label>
           <label>Speakers to show (optional; leave empty for any speaker playing music)<input id="ss-music_players" list="entities" placeholder="media_player.kitchen, media_player.office"></label>
         </div>
 

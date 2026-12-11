@@ -23,6 +23,11 @@ class ScreensaverActivity : Activity() {
         fun stop() {
             current?.get()?.finish()
         }
+
+        /** Rebuilds the screensaver on screen, if it's showing, so new settings apply at once. */
+        fun refresh() {
+            current?.get()?.let { a -> a.runOnUiThread { a.rebuild() } }
+        }
     }
 
     private var content: ScreensaverContent? = null
@@ -32,6 +37,12 @@ class ScreensaverActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         content = ScreensaverContent(this).also { setContentView(it.build()) }
         current = WeakReference(this)
+    }
+
+    private fun rebuild() {
+        if (isFinishing) return
+        content?.dispose()
+        content = ScreensaverContent(this).also { setContentView(it.build()) }
     }
 
     override fun onStart() {

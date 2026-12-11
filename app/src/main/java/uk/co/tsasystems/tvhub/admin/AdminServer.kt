@@ -164,6 +164,8 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
             Method.GET to "screensaver" -> json(ScreensaverConfig.load().toJson())
             Method.POST to "screensaver" -> {
                 ScreensaverConfig.save(body)
+                uk.co.tsasystems.tvhub.screensaver.ScreensaverActivity.refresh()
+                uk.co.tsasystems.tvhub.esphome.EspHomeServer.current?.pushStates()
                 json(ScreensaverConfig.load().toJson())
             }
             Method.GET to "voice" -> json(voiceStatus())

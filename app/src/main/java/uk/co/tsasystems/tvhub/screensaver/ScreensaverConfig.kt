@@ -34,6 +34,8 @@ data class ScreensaverConfig(
     val showMusic: Boolean = true,
     /** Media players to show; empty means any player that's playing music. */
     val musicPlayers: List<String> = emptyList(),
+    /** Where the now-playing card goes: one of [POSITIONS]. */
+    val musicPosition: String = "bottom_left",
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("mode", mode)
@@ -55,11 +57,16 @@ data class ScreensaverConfig(
         .put("skip_when_playing", skipWhenPlaying)
         .put("show_music", showMusic)
         .put("music_players", JSONArray(musicPlayers))
+        .put("music_position", musicPosition)
         .put("weather_entity", Prefs.weatherEntity)
 
     companion object {
         const val KEY = "screensaver_config"
         val MODES = listOf("clock", "photos", "image", "camera", "web", "dashboard", "black")
+        val POSITIONS = linkedMapOf(
+            "top_left" to "Top left", "top_center" to "Top centre", "top_right" to "Top right",
+            "bottom_left" to "Bottom left", "bottom_center" to "Bottom centre", "bottom_right" to "Bottom right",
+        )
 
         fun load(): ScreensaverConfig {
             val o = runCatching { JSONObject(Prefs.getRaw(KEY).ifBlank { "{}" }) }.getOrElse { JSONObject() }
@@ -87,6 +94,7 @@ data class ScreensaverConfig(
                 idleMinutes = o.optInt("idle_minutes", 0).coerceIn(0, 240),
                 skipWhenPlaying = o.optBoolean("skip_when_playing", true),
                 showMusic = o.optBoolean("show_music", true),
+                musicPosition = o.optString("music_position").takeIf { it in POSITIONS } ?: "bottom_left",
                 musicPlayers = o.optJSONArray("music_players")?.let { a -> (0 until a.length()).map { a.optString(it).trim() }.filter { it.startsWith("media_player.") } } ?: emptyList(),
             )
         }
