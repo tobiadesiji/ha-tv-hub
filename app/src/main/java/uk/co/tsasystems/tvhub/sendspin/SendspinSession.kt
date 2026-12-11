@@ -12,7 +12,7 @@ import kotlin.concurrent.thread
  * messages, which go to [host]. Runs its own reader and clock-sync threads.
  */
 class SendspinSession(
-    private val ws: WsConnection,
+    private val ws: SpSocket,
     private val host: Host,
 ) {
     /** A PSK the client holds, with what it's for. */
@@ -74,18 +74,23 @@ class SendspinSession(
     private var timeReply: LongArray? = null
 
     fun start() {
-        thread(isDaemon = true, name = "sendspin-session") {
-            try {
-                run()
-            } catch (e: Exception) {
-                if (open) host.log("Sendspin connection ended: ${e.message}")
-            } finally {
-                open = false
-                ws.close()
-                host.onClosed(this)
-            }
+        thread(isDaemon = true, name = "sendspin-session") { runBlocking() }
+    }
+
+    /** Runs the whole session on this thread, returning when it ends. */
+    fun runBlocking() {
+        try {
+            run()
+        } catch (e: Exception) {
+            if (open) host.log("Sendspin connection ended: ${e.message}")
+        } finally {
+            open = false
+            ws.close()
+            host.onClosed(this)
         }
     }
+
+    val isOpen: Boolean get() = open
 
     fun close(reason: String? = null) {
         if (!open) return

@@ -758,9 +758,10 @@ async function initSpeaker() {
     $('#sp-wake').checked = st.wake_tv;
     $('#sp-unpaired').checked = st.unpaired_access;
     $('#sp-delay').value = st.output_delay_ms;
+    $('#sp-server').value = st.server_url || '';
     $('#ss-status').textContent = !st.enabled ? 'Off.'
       : st.connected ? `Connected to ${st.server || 'Music Assistant'}${st.paired ? ', paired' : ', not paired yet'}.${st.title ? ` Playing ${st.title}${st.artist ? ` by ${st.artist}` : ''}.` : ''}`
-      : st.listening ? `Waiting for Music Assistant to find "${st.name}" on the network.` : "Couldn't start. See the Logs page.";
+      : st.listening ? (st.found && st.found.length ? `Found Music Assistant at ${st.found[0]}, connecting…` : 'Looking for Music Assistant on the network…') : "Couldn't start. See the Logs page.";
   };
   show(await api('sendspin'));
   $('#sp-save').addEventListener('click', async () => {
@@ -768,6 +769,7 @@ async function initSpeaker() {
       show(await api('sendspin', {
         enabled: $('#sp-enabled').checked, wake_tv: $('#sp-wake').checked, unpaired_access: $('#sp-unpaired').checked,
         output_delay_ms: Number($('#sp-delay').value) || 0,
+        server_url: $('#sp-server').value.trim(),
       }));
       toast('Speaker settings saved');
     } catch (e) { toast(e.message, true); }

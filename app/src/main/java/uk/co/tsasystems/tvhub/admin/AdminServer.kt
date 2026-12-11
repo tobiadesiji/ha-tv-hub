@@ -240,6 +240,9 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
                 }
                 if (body.has("wake_tv")) Prefs.setInternal(ss.KEY_WAKE, body.optBoolean("wake_tv").toString())
                 if (body.has("output_delay_ms")) Prefs.setInternal(ss.KEY_DELAY, body.optInt("output_delay_ms").coerceIn(0, 5000).toString())
+                if (body.has("server_url") && body.optString("server_url").trim() != Prefs.getRaw(ss.KEY_SERVER)) {
+                    Prefs.setInternal(ss.KEY_SERVER, body.optString("server_url").trim()); restart = true
+                }
                 if (body.optString("action") == "forget") ss.forgetPairings()
                 if (restart) ss.restart(context)
                 json(ss.statusJson())

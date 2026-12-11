@@ -45,6 +45,8 @@ object Sendspin : SendspinSession.Host {
     const val KEY_UNPAIRED = "sendspin_unpaired_access"
     const val KEY_WAKE = "sendspin_wake_tv"
     const val KEY_DELAY = "sendspin_output_delay_ms"
+    const val KEY_SERVER = "sendspin_server_url"
+    private const val KEY_LAST_SERVER = "sendspin_last_server_url"
 
     /** What's playing through Sendspin, for the TV's screens. */
     data class Now(
@@ -86,7 +88,10 @@ object Sendspin : SendspinSession.Host {
     private lateinit var app: Context
     private val main = Handler(Looper.getMainLooper())
     private var server: WsServer? = null
-    private var nsd: NsdManager.RegistrationListener? = null
+    private var discovery: NsdManager.DiscoveryListener? = null
+    private val discovered = java.util.concurrent.ConcurrentHashMap<String, String>()
+    @Volatile private var running = false
+    @Volatile private var guessedUrl: String? = null
     @Volatile private var current: SendspinSession? = null
     private var audio: AudioOut? = null
     private var mediaSession: MediaSession? = null
@@ -167,26 +172,114 @@ object Sendspin : SendspinSession.Host {
         if (server != null) return
         publish { it.copy(enabled = enabled, volume = volume, muted = muted) }
         if (!enabled) return
+        // The TV finds Music Assistant (its _sendspin-server._tcp advertisement) and connects to it,
+        // as Music Assistant can't always see players advertised from Android. A server that's
+        // given this TV's address by hand can still connect in on PORT.
         try {
             server = WsServer(PORT, PATH, { ws ->
                 SendspinSession(ws, this).start()
             }, { log(it) }).also { it.start() }
-            registerMdns()
-            publish { it.copy(listening = true) }
-            log("Listening on $PORT as $name ($clientId)")
         } catch (e: Exception) {
-            Log.w(TAG, "Couldn't start Sendspin", e)
+            Log.w(TAG, "Couldn't listen on $PORT: ${e.message}")
             server = null
+        }
+        running = true
+        startDiscovery()
+        Thread({ connectLoop() }, "sendspin-connect").apply { isDaemon = true }.start()
+        publish { it.copy(listening = true) }
+        log("Started as $name ($clientId)")
+    }
+
+    /** Keeps a connection to Music Assistant: the chosen, found, last or guessed address. */
+    private fun connectLoop() {
+        var backoff = 2_000L
+        var attempt = 0
+        while (running) {
+            if (current != null) { Thread.sleep(2_000); continue }
+            val candidates = listOfNotNull(
+                Prefs.getRaw(KEY_SERVER).trim().takeIf { it.startsWith("ws") },
+            ) + discovered.values.sorted() + listOfNotNull(Prefs.getRaw(KEY_LAST_SERVER).takeIf { it.startsWith("ws") }, guessedUrl)
+            val list = candidates.distinct()
+            if (list.isEmpty()) {
+                if (guessedUrl == null) guessedUrl = guessServerUrl()
+                Thread.sleep(3_000)
+                continue
+            }
+            val url = list[attempt % list.size]
+            log("Connecting to Music Assistant at $url")
+            val session = SendspinSession(OkSocket(url), this)
+            session.runBlocking()
+            if (!running) break
+            if (session.admitted) {
+                Prefs.setInternal(KEY_LAST_SERVER, url)
+                backoff = 2_000L
+            } else {
+                attempt++
+                backoff = minOf(backoff * 2, 30_000L)
+            }
+            Thread.sleep(backoff)
         }
     }
 
+    /** Music Assistant's Sendspin address, from a player's artwork link in Home Assistant. */
+    private fun guessServerUrl(): String? = runCatching {
+        val t = "{{ integration_entities('music_assistant') | map('state_attr', 'entity_picture') | select('string') | select('match', 'http') | first | default('') }}"
+        val pic = uk.co.tsasystems.tvhub.ha.HaApi.templateBlocking(t)?.trim().orEmpty()
+        Regex("^https?://([^/:]+)").find(pic)?.groupValues?.get(1)?.let { "ws://$it:8927$PATH" }
+    }.getOrNull()
+
+    private fun startDiscovery() {
+        val manager = app.getSystemService(NsdManager::class.java) ?: return
+        val resolving = java.util.concurrent.atomic.AtomicBoolean(false)
+        val pending = java.util.concurrent.ConcurrentLinkedQueue<NsdServiceInfo>()
+        fun resolveNext() {
+            if (!resolving.compareAndSet(false, true)) return
+            val info = pending.poll() ?: run { resolving.set(false); return }
+            @Suppress("DEPRECATION")
+            manager.resolveService(info, object : NsdManager.ResolveListener {
+                override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                    resolving.set(false); resolveNext()
+                }
+
+                override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
+                    @Suppress("DEPRECATION")
+                    val host = serviceInfo.host?.hostAddress
+                    val path = serviceInfo.attributes["path"]?.let { String(it) }?.takeIf { it.startsWith("/") } ?: PATH
+                    if (host != null) {
+                        val h = if (host.contains(':')) "[$host]" else host
+                        discovered[serviceInfo.serviceName] = "ws://$h:${serviceInfo.port}$path"
+                        log("Found Music Assistant at ${discovered[serviceInfo.serviceName]}")
+                    }
+                    resolving.set(false); resolveNext()
+                }
+            })
+        }
+        val l = object : NsdManager.DiscoveryListener {
+            override fun onDiscoveryStarted(serviceType: String) {}
+            override fun onDiscoveryStopped(serviceType: String) {}
+            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) = log("Discovery failed: $errorCode")
+            override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
+            override fun onServiceFound(serviceInfo: NsdServiceInfo) {
+                pending.add(serviceInfo); resolveNext()
+            }
+            override fun onServiceLost(serviceInfo: NsdServiceInfo) {
+                discovered.remove(serviceInfo.serviceName)
+            }
+        }
+        discovery = l
+        runCatching { manager.discoverServices("_sendspin-server._tcp", NsdManager.PROTOCOL_DNS_SD, l) }
+            .onFailure { log("Discovery couldn't start: ${it.message}") }
+    }
+
     fun stop() {
+        running = false
         current?.close("shutdown")
         current = null
         server?.stop()
         server = null
-        nsd?.let { l -> runCatching { app.getSystemService(NsdManager::class.java)?.unregisterService(l) } }
-        nsd = null
+        discovery?.let { l -> runCatching { app.getSystemService(NsdManager::class.java)?.stopServiceDiscovery(l) } }
+        discovery = null
+        discovered.clear()
         stopAudio()
         publish { State(enabled = enabled, volume = volume, muted = muted) }
     }
@@ -194,25 +287,6 @@ object Sendspin : SendspinSession.Host {
     fun restart(context: Context) {
         stop()
         start(context)
-    }
-
-    private fun registerMdns() {
-        val manager = app.getSystemService(NsdManager::class.java) ?: return
-        val info = NsdServiceInfo().apply {
-            serviceName = name
-            serviceType = "_sendspin._tcp"
-            port = PORT
-            setAttribute("path", PATH)
-            setAttribute("name", name)
-        }
-        val l = object : NsdManager.RegistrationListener {
-            override fun onServiceRegistered(serviceInfo: NsdServiceInfo) = log("Announced as ${serviceInfo.serviceName}")
-            override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = log("mDNS failed: $errorCode")
-            override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) {}
-            override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
-        }
-        nsd = l
-        runCatching { manager.registerService(info, NsdManager.PROTOCOL_DNS_SD, l) }
     }
 
     override fun log(message: String) {
@@ -537,5 +611,7 @@ object Sendspin : SendspinSession.Host {
             .put("unpaired_access", unpairedAccess())
             .put("wake_tv", Prefs.getRaw(KEY_WAKE) != "false")
             .put("output_delay_ms", outputDelay)
+            .put("server_url", Prefs.getRaw(KEY_SERVER))
+            .put("found", JSONArray(discovered.values.toList()))
     }
 }

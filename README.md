@@ -300,7 +300,8 @@ the admin page, or on this TV; hold OK to pick a speaker.
 ### The TV as a speaker (Sendspin)
 
 The TV is a [Sendspin](https://www.sendspin-audio.com/) player, the protocol Music Assistant uses for
-its own speakers. Music Assistant (2.10.7 or newer) finds it on the network as the TV's name, and Home
+its own speakers. The TV finds Music Assistant (2.10.7 or newer) on the network and connects to it,
+showing up as the TV's name, and Home
 Assistant (2026.12 or newer) hands Music Assistant its pairing token over the encrypted ESPHome
 connection, so the two pair with nothing to set up. Playback is synchronised with your other Sendspin
 speakers, and the connection is encrypted (Noise KKpsk2).

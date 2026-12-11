@@ -103,26 +103,34 @@ class WsServer(
     }
 }
 
-/** One WebSocket connection. [receive] blocks for the next whole message; sends are thread-safe. */
+/** A whole WebSocket message, with the local time (µs, monotonic) its last byte arrived. */
+class SpMessage(val text: Boolean, val data: ByteArray, val receivedUs: Long)
+
+/** A WebSocket either side opened: [receive] blocks for the next whole message; sends are thread-safe. */
+interface SpSocket {
+    fun sendText(text: String)
+    fun sendBinary(data: ByteArray)
+    fun receive(): SpMessage
+    fun close()
+}
+
+/** One WebSocket connection the TV accepted. */
 class WsConnection(
     private val sock: Socket,
     private val input: InputStream,
     private val out: OutputStream,
     private val log: (String) -> Unit,
-) {
-    /** A whole message, with the local time (µs, monotonic) its last byte arrived. */
-    class Message(val text: Boolean, val data: ByteArray, val receivedUs: Long)
-
+) : SpSocket {
     val remoteAddress: String get() = sock.inetAddress?.hostAddress ?: ""
 
     @Volatile var closed = false; private set
     private val sendLock = Any()
 
-    fun sendText(text: String) = sendFrame(0x1, text.toByteArray(Charsets.UTF_8))
+    override fun sendText(text: String) = sendFrame(0x1, text.toByteArray(Charsets.UTF_8))
 
-    fun sendBinary(data: ByteArray) = sendFrame(0x2, data)
+    override fun sendBinary(data: ByteArray) = sendFrame(0x2, data)
 
-    fun close() {
+    override fun close() {
         if (closed) return
         runCatching { sendFrame(0x8, byteArrayOf(0x03, 0xE8.toByte())) }
         closed = true
@@ -161,7 +169,7 @@ class WsConnection(
     }
 
     /** The next text or binary message; answers pings itself. Throws when the connection ends. */
-    fun receive(): Message {
+    override fun receive(): SpMessage {
         val assembled = ByteArrayOutputStream()
         var messageOpcode = -1
         while (true) {
@@ -192,7 +200,7 @@ class WsConnection(
                 else -> throw IllegalStateException("Unknown opcode $opcode")
             }
             assembled.write(data)
-            if (fin) return Message(messageOpcode == 0x1, assembled.toByteArray(), System.nanoTime() / 1000)
+            if (fin) return SpMessage(messageOpcode == 0x1, assembled.toByteArray(), System.nanoTime() / 1000)
         }
     }
 }
