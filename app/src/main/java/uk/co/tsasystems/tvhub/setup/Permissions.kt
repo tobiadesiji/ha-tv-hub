@@ -157,6 +157,18 @@ object Permissions {
                 },
             ),
         )
+        if (Build.VERSION.SDK_INT >= 34) add(
+            Item(
+                id = "turn_screen_on",
+                title = "Turn the TV on",
+                unlocks = "Turns the TV on from Home Assistant and the admin page. Android 14 has no screen for it; " +
+                    "the Update script on your computer grants it.",
+                adb = "adb shell appops set $PKG TURN_SCREEN_ON allow",
+                granted = { appOp(it, "android:turn_screen_on") },
+                request = { false },
+                important = true,
+            ),
+        )
         add(
             Item(
                 id = "home",

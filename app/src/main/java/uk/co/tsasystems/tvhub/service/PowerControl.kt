@@ -37,7 +37,27 @@ object PowerControl {
             "tvhub:power-on",
         )
         wl.acquire(5_000)
-        Log.i(TAG, "Woke the screen")
+        val allowed = canTurnScreenOn(context)
+        Log.i(TAG, "Waking the screen (turn-screen-on permission: $allowed)")
+        // If the wake lock didn't do it (Android 14+ without the permission), try the activity way.
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            if (!pm.isInteractive) {
+                Log.i(TAG, "Still asleep: trying the wake screen")
+                uk.co.tsasystems.tvhub.commands.CommandRouter.startActivity(
+                    context,
+                    android.content.Intent(context, WakeActivity::class.java)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_NO_ANIMATION),
+                )
+            }
+        }, 1200)
+    }
+
+    /** Android 14+: whether the app may turn the screen on (granted with ADB; see the Update script). */
+    fun canTurnScreenOn(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < 34) return true
+        val ops = context.getSystemService(android.app.AppOpsManager::class.java) ?: return false
+        return ops.unsafeCheckOpNoThrow("android:turn_screen_on", android.os.Process.myUid(), context.packageName) ==
+            android.app.AppOpsManager.MODE_ALLOWED
     }
 
     /** Turns the TV on if it's asleep, otherwise off. */

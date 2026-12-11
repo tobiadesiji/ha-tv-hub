@@ -19,6 +19,8 @@
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Android 14+: lets the wake lock turn the screen (and the TV, over HDMI-CEC) on. Granted with appops. -->
+    <uses-permission android:name="android.permission.TURN_SCREEN_ON" />
     <!-- Granted over ADB by scripts/setup-tv.sh (no UI for these on Google TV). -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission
@@ -75,6 +77,14 @@
             android:exported="false"
             android:launchMode="singleTop"
             android:screenOrientation="landscape" />
+
+        <activity
+            android:name=".service.WakeActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <activity
             android:name=".music.NowPlayingActivity"
