@@ -29,6 +29,7 @@
       <a href="#voice" data-page="voice"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg><span>Voice</span></a>
       <a href="#popups" data-page="popups"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><rect x="12" y="6.5" width="7" height="5" rx="1"/></svg><span>Pop-ups</span></a>
       <a href="#device" data-page="device"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg><span>Device</span></a>
+      <a href="#about" data-page="about"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg><span>About</span></a>
       <a href="#logs" data-page="logs"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 10h14M5 14h9M5 18h6"/></svg><span>Logs</span></a>
       <div class="rail-foot"><span id="user-name"></span><a href="/auth/logout" class="signout">Sign out</a></div>
     </nav>
@@ -433,12 +434,14 @@
         <ul id="perms" class="health"></ul>
         <div class="actions"><button class="btn" data-cmd='{"action":"setup"}'>Open setup on the TV</button></div>
 
-        <h2>Remote buttons in Home Assistant</h2>
+        <details class="fold" id="rb-fold">
+        <summary><h2>Remote buttons in Home Assistant</h2><span class="fold-hint" id="rb-summary">Off</span></summary>
         <p class="sub">Each press shows up on the TV's <i>Remote button</i> event entity (press, double press, long press) and as an <code>esphome.tvhub_remote_button</code> event, so any button can run an automation. Needs the accessibility service.</p>
         <div class="checks"><label class="check"><input type="checkbox" id="rb-events"> Send remote button presses to Home Assistant</label></div>
         <p class="sub">Take over these buttons: they only go to Home Assistant, not to the TV. Press a button on the remote to see its name: <b id="rb-last">none yet</b>.</p>
         <div class="chips" id="rb-capture"></div>
         <div class="actions"><button class="btn" id="rb-save">Save remote buttons</button></div>
+        </details>
 
         <h2>Updates</h2>
         <p class="sub" id="up-line">Checking…</p>
@@ -480,6 +483,56 @@
       </section>
 
       <!-- Logs -->
+      <section class="page" data-page="about">
+        <header class="page-head about-head">
+          <img src="/static/icon.svg" alt="" width="88" height="88">
+          <div>
+            <h1>HA TV Hub</h1>
+            <p id="ab-version">Version …</p>
+          </div>
+        </header>
+        <p class="about-lead">Makes an Android TV or Google TV box a Home Assistant device: a home screen built from Home Assistant, pop-ups and cameras over whatever is playing, a screensaver, voice, and controls for the TV in Home Assistant.</p>
+
+        <h2>This TV</h2>
+        <dl class="facts" id="ab-device"></dl>
+
+        <h2>Updates</h2>
+        <p class="sub" id="ab-update">Checking…</p>
+        <div class="actions"><a class="btn" href="#device">Update settings</a></div>
+
+        <h2>Help and source code</h2>
+        <ul class="links">
+          <li><a href="https://github.com/tobiadesiji/ha-tv-hub" target="_blank" rel="noopener">Source code and documentation on GitHub</a></li>
+          <li><a href="https://github.com/tobiadesiji/ha-tv-hub/releases" target="_blank" rel="noopener">Release notes</a></li>
+          <li><a href="https://github.com/tobiadesiji/ha-tv-hub/issues/new" target="_blank" rel="noopener">Report a problem or ask for a feature</a></li>
+        </ul>
+
+        <h2>Not an official Home Assistant app</h2>
+        <p class="sub">HA TV Hub is an independent project by TSA Systems. It isn't made, endorsed or supported by Home Assistant, Music Assistant or the Open Home Foundation. Home Assistant is a trademark of the Open Home Foundation.</p>
+
+        <h2>Open-source software</h2>
+        <p class="sub">HA TV Hub is built with these projects. Thank you to everyone who makes them.</p>
+        <table class="credits">
+          <thead><tr><th scope="col">Project</th><th scope="col">Used for</th><th scope="col">Licence</th></tr></thead>
+          <tbody>
+            <tr><td>Jetpack Compose and Compose for TV</td><td>The TV screens</td><td>Apache 2.0</td></tr>
+            <tr><td>AndroidX Media3 (ExoPlayer)</td><td>Cameras, announcements, music</td><td>Apache 2.0</td></tr>
+            <tr><td>AndroidX WebKit</td><td>Home Assistant dashboards</td><td>Apache 2.0</td></tr>
+            <tr><td>LiteRT</td><td>Wake word detection</td><td>Apache 2.0</td></tr>
+            <tr><td>microWakeWord models</td><td>Wake words</td><td>Apache 2.0</td></tr>
+            <tr><td>Bouncy Castle</td><td>Encryption for ESPHome and Sendspin</td><td>MIT</td></tr>
+            <tr><td>OkHttp</td><td>Talking to Home Assistant</td><td>Apache 2.0</td></tr>
+            <tr><td>Eclipse Paho MQTT</td><td>MQTT</td><td>EPL 2.0</td></tr>
+            <tr><td>NanoHTTPD</td><td>This admin page</td><td>BSD 3-Clause</td></tr>
+            <tr><td>ZXing</td><td>Pairing QR codes</td><td>Apache 2.0</td></tr>
+            <tr><td>Kotlin coroutines</td><td>Background work</td><td>Apache 2.0</td></tr>
+            <tr><td>Material Design Icons</td><td>Icons</td><td>Apache 2.0</td></tr>
+            <tr><td>Outfit typeface</td><td>The TV's lettering and logo</td><td>SIL Open Font License 1.1</td></tr>
+          </tbody>
+        </table>
+        <p class="sub fine">© TSA Systems. Made in the UK.</p>
+      </section>
+
       <section class="page" data-page="logs">
         <header class="page-head">
           <h1>Logs</h1>

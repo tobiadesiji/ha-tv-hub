@@ -235,15 +235,14 @@ fun LauncherScreen(
     fun playMusic(item: uk.co.tsasystems.tvhub.music.MusicAssistant.Item, player: String?) {
         scope.launch {
             val ma = uk.co.tsasystems.tvhub.music.MusicAssistant
-            val (ok, target) = withContext(Dispatchers.IO) {
-                val t = player ?: ma.defaultTarget()
-                (t != null && ma.play(item, t)) to t
+            val target = player ?: withContext(Dispatchers.IO) { ma.defaultTarget() }
+            if (target == null) {
+                // No default speaker and this TV isn't a Music Assistant player yet: ask where to play.
+                pickFor = item
+                return@launch
             }
-            val msg = when {
-                ok -> "Playing ${item.name}"
-                target == null -> "Hold OK to choose a speaker, or add this TV in Music Assistant"
-                else -> "Music Assistant couldn't play that"
-            }
+            val ok = withContext(Dispatchers.IO) { ma.play(item, target) }
+            val msg = if (ok) "Playing ${item.name}" else "Music Assistant couldn't play that"
             android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
         }
     }

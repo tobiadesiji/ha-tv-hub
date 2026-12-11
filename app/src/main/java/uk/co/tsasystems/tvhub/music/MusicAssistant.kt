@@ -135,9 +135,12 @@ object MusicAssistant {
     /** This TV's own Music Assistant player: chosen on the admin page, else matched by name. */
     fun tvPlayer(): String? {
         Prefs.getRaw("ma_tv_player").takeIf { it.startsWith("media_player.") }?.let { return it }
+        // This TV's own player, by its exact name: "Living Room TV" (Sendspin) or "Living Room TV Media"
+        // (through Home Assistant). Never another player in the same room, such as the soundbar.
         val name = Prefs.deviceName.removeSuffix(" TV Hub").trim().lowercase()
         if (name.isBlank()) return null
-        return players().firstOrNull { it.name.lowercase().startsWith(name) }?.entityId
+        val wanted = setOf(name, "$name media", "$name tv", "$name tv media")
+        return players().firstOrNull { it.name.lowercase().trim() in wanted }?.entityId
     }
 
     /** Where the Music row plays: the chosen speaker, else this TV. */

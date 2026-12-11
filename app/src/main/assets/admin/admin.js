@@ -41,7 +41,7 @@ function showSignIn() {
 
 // ------------------------------------------------------------------ navigation
 
-const pages = { now: initNow, home: initHome, screensaver: initScreensaver, voice: initVoice, popups: initPopups, device: initDevice, logs: loadLogs };
+const pages = { now: initNow, home: initHome, screensaver: initScreensaver, voice: initVoice, popups: initPopups, device: initDevice, about: initAbout, logs: loadLogs };
 const started = new Set();
 
 function route() {
@@ -751,6 +751,29 @@ async function initPopups() {
 
 const DEVICE_FIELDS = ['device_name', 'ha_url', 'integration', 'home_override', 'admin_port', 'mqtt_host', 'mqtt_port', 'mqtt_user'];
 
+async function initAbout() {
+  const s = await api('status');
+  const d = s.device || {};
+  $('#ab-version').textContent = `Version ${d.app_version || '?'}`;
+  const rows = [
+    ['Name', d.name], ['Model', d.model], ['Android', d.android ? `${d.android} (API ${d.sdk})` : ''],
+    ['Address', d.ip], ['Admin page', d.admin_url], ['ESPHome name', d.esphome_name],
+    ['Running for', d.uptime_s != null ? fmtUptime(d.uptime_s) : ''],
+  ].filter(([, v]) => v);
+  $('#ab-device').innerHTML = rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(String(v))}</dd>`).join('');
+  api('update').then((u) => {
+    const ch = u.channel === 'beta' ? 'Beta' : 'Stable';
+    $('#ab-update').textContent = u.available
+      ? `${ch} channel. Version ${u.latest} is available.`
+      : `${ch} channel. This is the latest version${u.latest ? ` (${u.latest})` : ''}.`;
+  }).catch(() => { $('#ab-update').textContent = "Couldn't check for updates."; });
+}
+
+function fmtUptime(s) {
+  const d = Math.floor(s / 86400), h = Math.floor(s / 3600) % 24, m = Math.floor(s / 60) % 60;
+  return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`;
+}
+
 async function initKiosk() {
   const k = await api('kiosk');
   $('#k-enabled').checked = !!k.enabled;
@@ -805,6 +828,8 @@ async function initDevice() {
 
   const rb = await api('remote');
   $('#rb-events').checked = rb.events;
+  const rbSummary = (events, n) => { $('#rb-summary').textContent = (events ? 'On' : 'Off') + (n ? ` · ${n} taken over` : ''); };
+  rbSummary(rb.events, rb.capture.length);
   const chips = $('#rb-capture');
   chips.innerHTML = '';
   for (const b of rb.buttons) {
@@ -815,13 +840,17 @@ async function initDevice() {
     chips.append(l);
   }
   const rbPoll = setInterval(async () => {
-    if ($('.page.active')?.dataset.page !== 'device') return;
+    if ($('.page.active')?.dataset.page !== 'device' || !$('#rb-fold').open) return;
     try { const r = await api('remote'); $('#rb-last').textContent = r.last || 'none yet'; } catch { /* ignore */ }
   }, 1500);
   window.addEventListener('beforeunload', () => clearInterval(rbPoll));
   $('#rb-save').addEventListener('click', async () => {
     const capture = $$('#rb-capture input').filter((i) => i.checked).map((i) => i.value);
-    try { await api('remote', { events: $('#rb-events').checked, capture }); toast('Remote buttons saved'); } catch (e) { toast(e.message, true); }
+    try {
+      await api('remote', { events: $('#rb-events').checked, capture });
+      rbSummary($('#rb-events').checked, capture.length);
+      toast('Remote buttons saved');
+    } catch (e) { toast(e.message, true); }
   });
 
   const renderUp = (u) => {
