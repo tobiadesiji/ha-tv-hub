@@ -73,6 +73,13 @@ class ScreensaverContent(private val context: Context) {
                 setMargins(dp(40), dp(32), dp(40), dp(32))
             })
         }
+        if (cfg.showMusic && cfg.mode != "black") {
+            val pos = if (cfg.overlayClock && cfg.mode != "clock" && cfg.overlayPosition == "bottom_left") Gravity.BOTTOM or Gravity.END
+                else Gravity.BOTTOM or Gravity.START
+            root.addView(musicCard(), FrameLayout.LayoutParams(WRAP, WRAP, pos).apply {
+                setMargins(dp(40), dp(32), dp(40), dp(36))
+            })
+        }
         if (cfg.dim > 0) {
             root.addView(View(context).apply { setBackgroundColor(Color.argb(cfg.dim * 255 / 100, 0, 0, 0)) }, FrameLayout.LayoutParams(MATCH, MATCH))
         }
@@ -221,6 +228,91 @@ class ScreensaverContent(private val context: Context) {
                 delay(2 * 60_000L)
             }
         }
+    }
+
+    // ------------------------------------------------------------------ now playing
+
+    private class Playing(val title: String, val artist: String, val source: String, val artKey: String, val art: suspend () -> Bitmap?)
+
+    /** A card with the album art, title, artist and where it's playing; hidden when nothing is. */
+    private fun musicCard(): View {
+        val art = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            clipToOutline = true
+            background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(Color.argb(60, 255, 255, 255)) }
+        }
+        val title = text(22f, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        val artist = text(17f, alpha = 215).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        val source = text(14f, alpha = 150).apply { maxLines = 1 }
+        val words = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), 0, dp(6), 0)
+            addView(title); addView(artist); addView(source)
+        }
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(14), dp(22), dp(14))
+            background = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(Color.argb(150, 0, 0, 0)) }
+            addView(art, LinearLayout.LayoutParams(dp(88), dp(88)))
+            addView(words, LinearLayout.LayoutParams(dp(360), WRAP))
+            visibility = View.GONE
+            alpha = 0f
+        }
+        scope.launch {
+            var shownArt = ""
+            while (true) {
+                val p = nowPlaying()
+                if (p == null) {
+                    if (card.visibility == View.VISIBLE) card.animate().alpha(0f).setDuration(600).withEndAction { card.visibility = View.GONE }.start()
+                } else {
+                    title.text = p.title
+                    artist.text = p.artist
+                    artist.visibility = if (p.artist.isBlank()) View.GONE else View.VISIBLE
+                    source.text = p.source
+                    if (p.artKey != shownArt) {
+                        shownArt = p.artKey
+                        val bmp = p.art()
+                        art.setImageBitmap(bmp)
+                        art.visibility = if (bmp == null) View.GONE else View.VISIBLE
+                    }
+                    if (card.visibility != View.VISIBLE) {
+                        card.visibility = View.VISIBLE
+                        card.animate().alpha(1f).setDuration(600).start()
+                    }
+                }
+                delay(5_000)
+            }
+        }
+        return card
+    }
+
+    /** What's playing on this TV, else on a Home Assistant media player. */
+    private suspend fun nowPlaying(): Playing? {
+        val local = uk.co.tsasystems.tvhub.media.MediaWatcher.now.value
+        if (local.state == uk.co.tsasystems.tvhub.media.NowPlaying.State.PLAYING && local.title.isNotBlank()) {
+            val bmp = uk.co.tsasystems.tvhub.media.MediaWatcher.art.value
+            return Playing(
+                local.title, local.artist, "On this TV" + if (local.appLabel.isNotBlank()) " · ${local.appLabel}" else "",
+                local.title + local.artUri + (bmp?.generationId ?: 0),
+            ) { bmp ?: local.artUri.takeIf { it.startsWith("http") }?.let { loadBitmap(it) } }
+        }
+        if (!Prefs.haConfigured) return null
+        val players = withContext(Dispatchers.IO) { HaApi.allStates() }
+            .filter { it.entityId.startsWith("media_player.") && it.state == "playing" && it.attributes.optString("media_title").isNotBlank() }
+        val pick = if (cfg.musicPlayers.isNotEmpty()) {
+            cfg.musicPlayers.firstNotNullOfOrNull { id -> players.firstOrNull { it.entityId == id } }
+        } else {
+            players.firstOrNull { it.attributes.optString("media_content_type") == "music" }
+        } ?: return null
+        val a = pick.attributes
+        val picture = a.optString("entity_picture")
+        return Playing(
+            a.optString("media_title"),
+            a.optString("media_artist").ifBlank { a.optString("media_album_name") },
+            pick.friendlyName,
+            picture,
+        ) { picture.takeIf { it.isNotBlank() }?.let { loadBitmap(it) } }
     }
 
     private fun weatherText(s: EntityState): String {

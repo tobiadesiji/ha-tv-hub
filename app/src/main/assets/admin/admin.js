@@ -78,6 +78,8 @@ async function refreshStatus() {
   document.title = `${s.device.name.replace(/ TV Hub$/, '')} · HA TV Hub`;
   $('#rail-led').classList.toggle('on', s.state.screen);
   $('#screen-led').classList.toggle('on', s.state.screen);
+  $('#power-btn').classList.toggle('on', !!s.state.screen);
+  $('#power-label').textContent = s.state.screen ? 'Turn off' : 'Turn on';
   $('#now-app').textContent = s.state.screensaver ? 'Screensaver' : (s.state.screen ? (s.state.foreground_label || 'Home screen') : 'Screen off');
   $('#shot-empty').hidden = s.permissions.screenshots;
 
@@ -643,7 +645,7 @@ async function saveHome() {
 // ------------------------------------------------------------------ Screensaver
 
 const SS_FIELDS = ['clock_style', 'photo_seconds', 'photo_fit', 'ken_burns', 'image_refresh_seconds', 'camera_stream', 'overlay_position', 'idle_minutes', 'skip_when_playing'];
-const SS_CHECKS = ['show_date', 'show_weather', 'show_glance', 'overlay_clock'];
+const SS_CHECKS = ['show_date', 'show_weather', 'show_glance', 'overlay_clock', 'show_music'];
 
 async function initScreensaver() {
   loadEntities();
@@ -654,6 +656,7 @@ async function initScreensaver() {
   $('#ss-url').value = s.url || '';
   $('#ss-photos').value = (s.photos || []).join('\n');
   $('#ss-weather').value = s.weather_entity || '';
+  $('#ss-music_players').value = (s.music_players || []).join(', ');
   $('#ss-dim').value = s.dim || 0;
   const dimOut = () => { $('#ss-dim-out').textContent = `${$('#ss-dim').value}%`; };
   $('#ss-dim').addEventListener('input', dimOut);
@@ -666,6 +669,7 @@ async function initScreensaver() {
       url: $('#ss-url').value.trim(),
       photos: $('#ss-photos').value.split('\n').map((l) => l.trim()).filter(Boolean),
       weather_entity: $('#ss-weather').value.trim(),
+      music_players: $('#ss-music_players').value.split(/[,\s]+/).map((v) => v.trim()).filter((v) => v.startsWith('media_player.')),
       dim: Number($('#ss-dim').value),
     };
     for (const k of SS_FIELDS) {

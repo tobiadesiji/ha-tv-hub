@@ -20,6 +20,7 @@ import uk.co.tsasystems.tvhub.core.Prefs
 object PowerControl {
     private const val TAG = "PowerControl"
     private var standbyLock: PowerManager.WakeLock? = null
+    private var wifiLock: android.net.wifi.WifiManager.WifiLock? = null
 
     var stayConnected: Boolean
         get() = Prefs.getRaw("stay_connected") != "false"
@@ -39,6 +40,12 @@ object PowerControl {
         Log.i(TAG, "Woke the screen")
     }
 
+    /** Turns the TV on if it's asleep, otherwise off. */
+    fun toggle(context: Context): Boolean {
+        val pm = context.getSystemService(PowerManager::class.java) ?: return false
+        return if (pm.isInteractive) turnOff() else { turnOn(context); true }
+    }
+
     /** Returns false if the accessibility service (needed to sleep the box) isn't on. */
     fun turnOff(): Boolean {
         val svc = HubAccessibilityService.instance
@@ -55,7 +62,18 @@ object PowerControl {
         if (on || !stayConnected) {
             standbyLock?.let { if (it.isHeld) it.release() }
             standbyLock = null
+            wifiLock?.let { if (it.isHeld) it.release() }
+            wifiLock = null
             return
+        }
+        // Keep Wi-Fi awake too, so Home Assistant and the admin page can still reach the TV.
+        if (wifiLock?.isHeld != true) try {
+            @Suppress("DEPRECATION")
+            wifiLock = context.applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
+                ?.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "tvhub:standby")
+                ?.apply { setReferenceCounted(false); acquire() }
+        } catch (e: Exception) {
+            Log.w(TAG, "No Wi-Fi lock: ${e.message}")
         }
         if (standbyLock?.isHeld == true) return
         val pm = context.getSystemService(PowerManager::class.java) ?: return

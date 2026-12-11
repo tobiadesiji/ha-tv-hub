@@ -60,6 +60,24 @@ object HaApi {
         }
     }
 
+    /** Every entity's state, or an empty list if Home Assistant can't be reached. */
+    suspend fun allStates(): List<EntityState> = withContext(Dispatchers.IO) {
+        if (!Prefs.haConfigured) return@withContext emptyList()
+        try {
+            http.newCall(request("/api/states").get().build()).execute().use { resp ->
+                if (!resp.isSuccessful) return@use emptyList()
+                val a = org.json.JSONArray(resp.body?.string() ?: return@use emptyList())
+                (0 until a.length()).map { i ->
+                    val o = a.getJSONObject(i)
+                    EntityState(o.getString("entity_id"), o.optString("state"), o.optJSONObject("attributes") ?: JSONObject())
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "allStates failed", e)
+            emptyList()
+        }
+    }
+
     /** The service a tile press should call for this entity. */
     suspend fun activate(entityId: String): Boolean {
         val domain = entityId.substringBefore('.')

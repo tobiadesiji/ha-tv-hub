@@ -41,6 +41,12 @@ import uk.co.tsasystems.tvhub.screensaver.ScreensaverConfig
 import android.os.SystemClock
 import kotlin.math.roundToInt
 
+private val MUSIC_APPS = listOf(
+    "com.spotify", "com.google.android.apps.youtube.music", "com.amazon.mp3", "com.apple.android.music",
+    "com.aspiro.tidal", "deezer.android", "com.soundcloud", "tv.plex.labs.plexamp", "com.qobuz",
+    "io.music_assistant", "com.pandora", "com.tunein", "radio.garden", "com.audials", "com.sonos",
+)
+
 /**
  * Foreground service that keeps the MQTT bridge alive and watches the TV's state
  * (screen, volume, foreground app).
@@ -296,6 +302,15 @@ class HubService : LifecycleService() {
         }
     }
 
+    /** True when what's playing is just music (a music app, or audio sent from Home Assistant), not video. */
+    private fun musicOnly(): Boolean {
+        if (uk.co.tsasystems.tvhub.media.UrlPlayer.state.value == uk.co.tsasystems.tvhub.media.UrlPlayer.State.PLAYING) return true
+        val np = uk.co.tsasystems.tvhub.media.MediaWatcher.now.value
+        val pkg = np.app.lowercase()
+        return np.state == uk.co.tsasystems.tvhub.media.NowPlaying.State.PLAYING &&
+            MUSIC_APPS.any { pkg.startsWith(it) }
+    }
+
     /** Starts the screensaver after the configured idle time, unless something is playing. */
     private fun idleScreensaver(am: AudioManager) {
         val cfg = ScreensaverConfig.load()
@@ -303,7 +318,7 @@ class HubService : LifecycleService() {
         if (cfg.idleMinutes <= 0 || (!DeviceState.accessibilityActive.value && !hasUsageAccess())) return
         if (!DeviceState.screenOn.value || DeviceState.screensaverActive.value) return
         val now = SystemClock.elapsedRealtime()
-        if (cfg.skipWhenPlaying && am.isMusicActive) {
+        if (cfg.skipWhenPlaying && am.isMusicActive && !musicOnly()) {
             DeviceState.lastInputAt = now // playback counts as activity
             return
         }

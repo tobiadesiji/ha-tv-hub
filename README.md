@@ -264,6 +264,20 @@ See [`homeassistant/launcher-config.example.json`](homeassistant/launcher-config
 - `pinned_apps` / `hidden_apps`: package names
 - `weather_entity`: shown in the header and on the clock screensaver
 
+### Power
+
+The admin page remote has a Power button, and Home Assistant has a **Power** switch. While the TV is
+asleep, the app keeps its connection (and Wi-Fi) awake so both still work; pressing an arrow, OK,
+Back or Home on the admin remote also wakes the TV, like a real remote. Turn off **Stay connected
+in standby** to let the box sleep fully (it then can't be woken from Home Assistant).
+
+### Now playing on the screensaver
+
+The screensaver shows a card with the album art, song and artist of what's playing: on the TV itself
+(music apps and casting, with notification access), or else on any Home Assistant media player playing
+music, such as Music Assistant players. You can pick which speakers to show on the admin page. Music
+doesn't stop the screensaver from starting; video still does.
+
 ### Rooms
 
 Room cards are big photos with the room's name and a live summary (lights on and temperature, from its

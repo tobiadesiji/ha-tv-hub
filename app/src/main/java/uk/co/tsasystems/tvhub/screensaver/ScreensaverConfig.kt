@@ -30,6 +30,10 @@ data class ScreensaverConfig(
     /** Start after this many idle minutes (0 = leave it to the TV's own screensaver timer). */
     val idleMinutes: Int,
     val skipWhenPlaying: Boolean,
+    /** Show what's playing: on this TV, or on a Home Assistant speaker. */
+    val showMusic: Boolean = true,
+    /** Media players to show; empty means any player that's playing music. */
+    val musicPlayers: List<String> = emptyList(),
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("mode", mode)
@@ -49,6 +53,8 @@ data class ScreensaverConfig(
         .put("dim", dim)
         .put("idle_minutes", idleMinutes)
         .put("skip_when_playing", skipWhenPlaying)
+        .put("show_music", showMusic)
+        .put("music_players", JSONArray(musicPlayers))
         .put("weather_entity", Prefs.weatherEntity)
 
     companion object {
@@ -80,6 +86,8 @@ data class ScreensaverConfig(
                 dim = o.optInt("dim", 0).coerceIn(0, 85),
                 idleMinutes = o.optInt("idle_minutes", 0).coerceIn(0, 240),
                 skipWhenPlaying = o.optBoolean("skip_when_playing", true),
+                showMusic = o.optBoolean("show_music", true),
+                musicPlayers = o.optJSONArray("music_players")?.let { a -> (0 until a.length()).map { a.optString(it).trim() }.filter { it.startsWith("media_player.") } } ?: emptyList(),
             )
         }
 

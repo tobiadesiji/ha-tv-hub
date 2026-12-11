@@ -22,6 +22,11 @@ import uk.co.tsasystems.tvhub.launcher.LauncherActivity
  * - Volume: the system volume (follows HDMI-CEC to the TV where the device supports it)
  */
 object RemoteKeys {
+    private val WAKE_KEYS = setOf(
+        "up", "dpad_up", "down", "dpad_down", "left", "dpad_left", "right", "dpad_right",
+        "select", "ok", "enter", "center", "dpad_center", "home", "back",
+    )
+
     private const val TAG = "RemoteKeys"
 
     /** Keys offered to Home Assistant, in display order: id to (name, icon). */
@@ -46,6 +51,17 @@ object RemoteKeys {
     fun send(context: Context, key: String): Boolean {
         val k = key.trim().lowercase().removePrefix("key_").replace('-', '_')
         val svc = HubAccessibilityService.instance
+        when (k) {
+            "power" -> return uk.co.tsasystems.tvhub.service.PowerControl.toggle(context)
+            "power_on", "turn_on", "wake", "wakeup" -> { uk.co.tsasystems.tvhub.service.PowerControl.turnOn(context); return true }
+            "power_off", "turn_off", "sleep" -> return uk.co.tsasystems.tvhub.service.PowerControl.turnOff()
+        }
+        // Like a real remote: while the TV is asleep, a navigation key wakes it instead.
+        val asleep = context.getSystemService(android.os.PowerManager::class.java)?.isInteractive == false
+        if (asleep && k in WAKE_KEYS) {
+            uk.co.tsasystems.tvhub.service.PowerControl.turnOn(context)
+            return true
+        }
         return when (k) {
             "up", "dpad_up" -> dpad(svc, 16)
             "down", "dpad_down" -> dpad(svc, 17)

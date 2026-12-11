@@ -48,6 +48,9 @@
           </div>
 
           <div class="remote" aria-label="Remote control">
+            <div class="power-row">
+              <button class="power" data-key="power" id="power-btn" aria-label="Turn the TV on or off"><svg viewBox="0 0 24 24"><path d="M12 3v9M7.05 6.05a7 7 0 1 0 9.9 0"/></svg><span id="power-label">Power</span></button>
+            </div>
             <div class="dpad">
               <button class="d up" data-key="up" aria-label="Up"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button>
               <button class="d left" data-key="left" aria-label="Left"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
@@ -236,11 +239,18 @@
           <label>Dim <output id="ss-dim-out"></output><input id="ss-dim" type="range" min="0" max="85" step="5"></label>
         </div>
 
+        <h2>Now playing</h2>
+        <p class="sub">A card with the album art, song and artist. It shows what's playing on this TV (music apps and casting), or else on a Home Assistant speaker.</p>
+        <div class="field-row">
+          <label class="check"><input type="checkbox" id="ss-show_music"> Show what's playing</label>
+          <label>Speakers to show (optional; leave empty for any speaker playing music)<input id="ss-music_players" list="entities" placeholder="media_player.kitchen, media_player.office"></label>
+        </div>
+
         <h2>When it starts</h2>
         <div class="field-row">
           <label>Start after (minutes idle, 0 = the TV's own timer)<input id="ss-idle_minutes" type="number" min="0" max="240"></label>
           <label>While something plays
-            <select id="ss-skip_when_playing"><option value="true">Wait until it stops</option><option value="false">Start anyway</option></select>
+            <select id="ss-skip_when_playing"><option value="true">Wait until it stops (music still shows the screensaver)</option><option value="false">Start anyway</option></select>
           </label>
         </div>
 

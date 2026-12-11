@@ -26,6 +26,8 @@ data class NowPlaying(
     val durationMs: Long = 0,
     val positionMs: Long = 0,
     val canSkip: Boolean = false,
+    /** Album art as a web address, when the app gives one (the bitmap is in [MediaWatcher.art]). */
+    val artUri: String = "",
 ) {
     enum class State { IDLE, PLAYING, PAUSED }
 }
@@ -38,6 +40,9 @@ object MediaWatcher {
     private const val TAG = "MediaWatcher"
     private val _now = MutableStateFlow(NowPlaying())
     val now: StateFlow<NowPlaying> = _now
+    private val _art = MutableStateFlow<android.graphics.Bitmap?>(null)
+    /** Album art the playing app put in its session, if any. */
+    val art: StateFlow<android.graphics.Bitmap?> = _art
 
     private val main = Handler(Looper.getMainLooper())
     private var manager: MediaSessionManager? = null
@@ -117,7 +122,11 @@ object MediaWatcher {
             durationMs = md?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0,
             positionMs = ps?.position ?: 0,
             canSkip = ((ps?.actions ?: 0) and (PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS)) != 0L,
+            artUri = md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI) ?: md?.getString(MediaMetadata.METADATA_KEY_ART_URI)
+                ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI) ?: "",
         )
+        _art.value = md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: md?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
         if (next != _now.value) {
             _now.value = next
             EspHomeServer.current?.pushStates()
