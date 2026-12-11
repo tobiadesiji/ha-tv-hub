@@ -297,9 +297,18 @@ With Music Assistant in Home Assistant, the home screen gets Music rows (recentl
 playlists and radio) and a card that opens Music Assistant full screen. OK plays on the speaker set on
 the admin page, or on this TV; hold OK to pick a speaker.
 
-To use the TV as a Music Assistant player, add its **Media** player in Music Assistant (Settings →
-Providers → Home Assistant MediaPlayers). Music sent to the TV then opens a now-playing screen with the
-artwork, song, progress and controls (when nothing else is on screen).
+### The TV as a speaker (Sendspin)
+
+The TV is a [Sendspin](https://www.sendspin-audio.com/) player, the protocol Music Assistant uses for
+its own speakers. Music Assistant (2.10.7 or newer) finds it on the network as the TV's name, and Home
+Assistant (2026.12 or newer) hands Music Assistant its pairing token over the encrypted ESPHome
+connection, so the two pair with nothing to set up. Playback is synchronised with your other Sendspin
+speakers, and the connection is encrypted (Noise KKpsk2).
+
+When music starts the TV turns on (optional) and, if the home screen is showing, opens a now-playing
+screen with the artwork, progress and controls. The song also shows on the home screen and the
+screensaver. If another app starts playing, the TV steps out of the music. Settings, the pairing token
+for pairing by hand, and an output delay for external speakers are on the admin page's Home screen tab.
 
 ### Rooms
 

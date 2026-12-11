@@ -115,7 +115,11 @@ object MediaWatcher {
         val next = NowPlaying(
             state = state,
             app = pkg,
-            appLabel = if (pkg.isBlank()) "" else AppCatalog.labelFor(app, pkg) ?: pkg,
+            appLabel = when {
+                pkg.isBlank() -> ""
+                pkg == app.packageName -> "Music Assistant" // our own Sendspin player
+                else -> AppCatalog.labelFor(app, pkg) ?: pkg
+            },
             title = md?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE) ?: "",
             artist = md?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE) ?: "",
             album = md?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: "",

@@ -139,7 +139,24 @@ class HubService : LifecycleService() {
                 }
         }
 
-        // Music Assistant playing to this TV: show the now-playing screen if nothing else is in front.
+        // Music Assistant playing to this TV over Sendspin: show the now-playing screen when the
+        // home screen (or nothing) is in front.
+        lifecycleScope.launch {
+            var was = false
+            uk.co.tsasystems.tvhub.sendspin.Sendspin.state.collect { st ->
+                val now = st.streaming && st.playing
+                if (now && !was) {
+                    delay(1500)
+                    val fg = DeviceState.foregroundPackage.value.orEmpty()
+                    if (DeviceState.screenOn.value && !uk.co.tsasystems.tvhub.kiosk.Kiosk.locked && (fg.isBlank() || fg == packageName)) {
+                        uk.co.tsasystems.tvhub.music.NowPlayingActivity.open(this@HubService)
+                    }
+                }
+                was = now
+            }
+        }
+
+        // Music Assistant playing to this TV through Home Assistant's media player: the same.
         lifecycleScope.launch {
             uk.co.tsasystems.tvhub.media.UrlPlayer.state.collect { st ->
                 if (st != uk.co.tsasystems.tvhub.media.UrlPlayer.State.PLAYING) return@collect
@@ -239,6 +256,7 @@ class HubService : LifecycleService() {
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(screenReceiver) }
+        uk.co.tsasystems.tvhub.sendspin.Sendspin.stop()
         esphome?.stop()
         esphome = null
         admin?.stopServer()
@@ -291,6 +309,8 @@ class HubService : LifecycleService() {
     }
 
     private fun startEspHome() {
+        // Sendspin first, so the ESPHome capabilities can carry its client id.
+        uk.co.tsasystems.tvhub.sendspin.Sendspin.start(applicationContext)
         if (Prefs.esphomeEnabled) esphome = EspHomeServer(applicationContext).also { it.start() }
     }
 
@@ -327,6 +347,7 @@ class HubService : LifecycleService() {
 
     /** True when what's playing is just music (a music app, or audio sent from Home Assistant), not video. */
     private fun musicOnly(): Boolean {
+        if (uk.co.tsasystems.tvhub.sendspin.Sendspin.state.value.streaming) return true
         if (uk.co.tsasystems.tvhub.media.UrlPlayer.state.value == uk.co.tsasystems.tvhub.media.UrlPlayer.State.PLAYING) return true
         val np = uk.co.tsasystems.tvhub.media.MediaWatcher.now.value
         val pkg = np.app.lowercase()

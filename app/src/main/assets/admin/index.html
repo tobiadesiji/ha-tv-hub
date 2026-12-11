@@ -166,6 +166,24 @@
         <div id="l-rooms" class="rows"></div>
         <button class="btn ghost" id="add-room">Add room</button>
 
+        <h2>This TV as a speaker</h2>
+        <p class="sub">Music Assistant finds this TV on the network and can play to it, like any other speaker. Home Assistant pairs the two for you; there's nothing to set up in Music Assistant.</p>
+        <p class="status-line" id="ss-status">Checking…</p>
+        <div class="checks">
+          <label class="check"><input type="checkbox" id="sp-enabled"> Play music from Music Assistant on this TV</label>
+          <label class="check"><input type="checkbox" id="sp-wake"> Turn the TV on when music starts</label>
+          <label class="check"><input type="checkbox" id="sp-unpaired"> Allow playing before it's paired</label>
+        </div>
+        <div class="field-row">
+          <label>Output delay (ms, for speakers connected to the TV)<input id="sp-delay" type="number" min="0" max="5000" step="10"></label>
+        </div>
+        <div class="actions">
+          <button class="btn" id="sp-save">Save speaker settings</button>
+          <button class="btn ghost" id="sp-token">Show pairing token</button>
+          <button class="btn ghost" id="sp-forget">Forget pairings</button>
+        </div>
+        <p class="sub" id="sp-token-box" hidden>Pairing token, for pairing by hand in Music Assistant: <code id="sp-token-text"></code></p>
+
         <h2>Music</h2>
         <p class="sub">With Music Assistant in Home Assistant, the home screen gets Music rows: recently played albums, playlists and radio, plus a card that opens Music Assistant full screen. OK plays on the speaker below (or on this TV); hold OK to pick a speaker each time.</p>
         <div class="field-row">

@@ -301,3 +301,4 @@ details.fold > summary:focus-visible { outline: 2px solid var(--accent, #5BB8F5)
 .credits th { color: var(--muted); font-weight: 400; }
 .fine { margin-top: 22px; }
 @media (max-width: 600px) { .credits td:nth-child(2), .credits th:nth-child(2) { display: none; } }
+.status-line { font-size: 15px; margin: 0 0 10px; }

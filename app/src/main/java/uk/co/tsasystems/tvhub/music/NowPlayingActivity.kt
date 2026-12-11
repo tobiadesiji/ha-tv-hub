@@ -39,6 +39,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,14 +78,30 @@ class NowPlayingActivity : ComponentActivity() {
     }
 }
 
+/** What the screen shows, from Sendspin (preferred) or Home Assistant's Music Assistant player. */
+private class Shown(
+    val title: String,
+    val artist: String,
+    val album: String,
+    val playing: Boolean,
+    val durationS: Double,
+    val positionS: Double,
+    val canSkip: Boolean,
+)
+
 @Composable
 private fun NowPlayingScreen(onGone: () -> Unit) {
-    val now by MusicAssistant.now.collectAsState()
-    LaunchedEffect(Unit) {
+    val ss by uk.co.tsasystems.tvhub.sendspin.Sendspin.state.collectAsState()
+    val ssArt by uk.co.tsasystems.tvhub.sendspin.Sendspin.art.collectAsState()
+    val haNow by MusicAssistant.now.collectAsState()
+    val viaSendspin = ss.connected && ss.now.title.isNotBlank()
+    LaunchedEffect(viaSendspin) {
         var emptyFor = 0
         while (true) {
-            withContext(Dispatchers.IO) { MusicAssistant.refreshNow() }
-            emptyFor = if (MusicAssistant.now.value == null) emptyFor + 1 else 0
+            val s = uk.co.tsasystems.tvhub.sendspin.Sendspin.state.value
+            val sendspinActive = s.connected && s.now.title.isNotBlank() && (s.playing || s.streaming)
+            if (!sendspinActive) withContext(Dispatchers.IO) { MusicAssistant.refreshNow() }
+            emptyFor = if (!sendspinActive && MusicAssistant.now.value == null) emptyFor + 1 else 0
             if (emptyFor >= 5) onGone() // nothing playing for ~10 seconds
             delay(2_000)
         }
@@ -92,8 +109,26 @@ private fun NowPlayingScreen(onGone: () -> Unit) {
     val tick by produceState(System.currentTimeMillis()) {
         while (true) { value = System.currentTimeMillis(); delay(500) }
     }
-    val np = now
-    val art by produceState<ImageBitmap?>(null, np?.image) { value = np?.image?.let { loadImage(it) } }
+    val ha = haNow
+    val np: Shown? = when {
+        viaSendspin -> Shown(
+            ss.now.title, ss.now.artist, ss.now.album, ss.playing, ss.now.durationMs / 1000.0,
+            // Read tick so the position moves on every half second.
+            (if (tick > 0) uk.co.tsasystems.tvhub.sendspin.Sendspin.positionMs(ss.now) else 0L) / 1000.0,
+            "next" in ss.commands,
+        )
+        ha != null -> Shown(
+            ha.title, ha.artist, ha.album, ha.playing, ha.durationS,
+            (ha.positionS + if (ha.playing) (tick - ha.positionAtMs) / 1000.0 else 0.0).coerceAtLeast(0.0),
+            true,
+        )
+        else -> null
+    }
+    val haArt by produceState<ImageBitmap?>(null, ha?.image) { value = ha?.image?.let { loadImage(it) } }
+    val art: ImageBitmap? = if (viaSendspin) ssArt?.asImageBitmap() else haArt
+    fun control(sendspin: () -> Unit, haService: String) {
+        if (viaSendspin) sendspin() else kotlin.concurrent.thread(isDaemon = true) { MusicAssistant.control(haService); MusicAssistant.refreshNow() }
+    }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         art?.let {
@@ -125,7 +160,7 @@ private fun NowPlayingScreen(onGone: () -> Unit) {
                 }
                 Spacer(Modifier.height(36.dp))
                 if (np.durationS > 0) {
-                    val pos = (np.positionS + if (np.playing) (tick - np.positionAtMs) / 1000.0 else 0.0).coerceIn(0.0, np.durationS)
+                    val pos = np.positionS.coerceIn(0.0, np.durationS)
                     Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f))) {
                         Box(Modifier.fillMaxWidth((pos / np.durationS).toFloat()).height(6.dp).background(Color.White))
                     }
@@ -139,11 +174,15 @@ private fun NowPlayingScreen(onGone: () -> Unit) {
                 Spacer(Modifier.height(32.dp))
                 val playFocus = remember { FocusRequester() }
                 Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Control("mdi:skip-previous", 64) { MusicAssistant.control("media_previous_track") }
-                    Control(if (np.playing) "mdi:pause" else "mdi:play", 84, Modifier.focusRequester(playFocus)) {
-                        MusicAssistant.control("media_play_pause")
+                    Control("mdi:skip-previous", 64) {
+                        control({ uk.co.tsasystems.tvhub.sendspin.Sendspin.previous() }, "media_previous_track")
                     }
-                    Control("mdi:skip-next", 64) { MusicAssistant.control("media_next_track") }
+                    Control(if (np.playing) "mdi:pause" else "mdi:play", 84, Modifier.focusRequester(playFocus)) {
+                        control({ uk.co.tsasystems.tvhub.sendspin.Sendspin.playPause() }, "media_play_pause")
+                    }
+                    if (np.canSkip) Control("mdi:skip-next", 64) {
+                        control({ uk.co.tsasystems.tvhub.sendspin.Sendspin.next() }, "media_next_track")
+                    }
                 }
                 LaunchedEffect(Unit) { runCatching { playFocus.requestFocus() } }
             }
@@ -154,7 +193,7 @@ private fun NowPlayingScreen(onGone: () -> Unit) {
 @Composable
 private fun Control(icon: String, size: Int, modifier: Modifier = Modifier, action: () -> Unit) {
     Surface(
-        onClick = { kotlin.concurrent.thread(isDaemon = true) { action(); MusicAssistant.refreshNow() } },
+        onClick = action,
         modifier = modifier.size(size.dp),
         shape = ClickableSurfaceDefaults.shape(CircleShape),
         colors = ClickableSurfaceDefaults.colors(

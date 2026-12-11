@@ -224,6 +224,26 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
                 }
                 json(out)
             }
+            Method.GET to "sendspin" -> json(
+                uk.co.tsasystems.tvhub.sendspin.Sendspin.statusJson().apply {
+                    if (q["reveal"] == "1") put("token", uk.co.tsasystems.tvhub.sendspin.Sendspin.pairingToken)
+                },
+            )
+            Method.POST to "sendspin" -> {
+                val ss = uk.co.tsasystems.tvhub.sendspin.Sendspin
+                var restart = false
+                if (body.has("enabled") && body.optBoolean("enabled") != ss.enabled) {
+                    Prefs.setInternal(ss.KEY_ENABLED, body.optBoolean("enabled").toString()); restart = true
+                }
+                if (body.has("unpaired_access") && body.optBoolean("unpaired_access") != ss.unpairedAccess()) {
+                    Prefs.setInternal(ss.KEY_UNPAIRED, body.optBoolean("unpaired_access").toString()); restart = true
+                }
+                if (body.has("wake_tv")) Prefs.setInternal(ss.KEY_WAKE, body.optBoolean("wake_tv").toString())
+                if (body.has("output_delay_ms")) Prefs.setInternal(ss.KEY_DELAY, body.optInt("output_delay_ms").coerceIn(0, 5000).toString())
+                if (body.optString("action") == "forget") ss.forgetPairings()
+                if (restart) ss.restart(context)
+                json(ss.statusJson())
+            }
             Method.GET to "music" -> json(musicJson())
             Method.POST to "music" -> {
                 if (body.has("tv_player")) Prefs.setInternal("ma_tv_player", body.optString("tv_player").trim())
@@ -442,7 +462,7 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
             .put("players", out)
             .put("tv_player", ma.tvPlayer() ?: "")
             .put("tv_player_set", Prefs.getRaw("ma_tv_player"))
-            .put("tv_entity", Prefs.deviceName.removeSuffix(" TV Hub") + " Media")
+            .put("tv_entity", uk.co.tsasystems.tvhub.sendspin.Sendspin.name)
             .put("url", Prefs.getRaw("ma_url"))
     }
 

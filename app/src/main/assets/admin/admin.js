@@ -282,6 +282,7 @@ async function initHome() {
   renderTiles();
   renderDashboards();
   renderRooms();
+  initSpeaker().catch(() => {});
   $('#l-music_player').value = layout.music_player || '';
   $('#l-music_player').addEventListener('input', (e) => { layout.music_player = e.target.value; });
   api('music').then((m) => {
@@ -290,7 +291,7 @@ async function initHome() {
     $('#m-url').value = m.url || '';
     $('#m-note').textContent = !m.available ? 'Music Assistant isn\'t set up in Home Assistant, so the Music rows stay hidden.'
       : m.tv_player ? `This TV is ${m.tv_player} in Music Assistant.`
-      : 'To play music on this TV, add "' + (m.tv_entity || 'this TV\'s Media player') + '" in Music Assistant (Settings, Providers, Home Assistant MediaPlayers).';
+      : `Once Music Assistant has found this TV it shows up there as "${m.tv_entity}", and the Music row plays on it.`;
     const save = () => api('music', { tv_player: $('#m-tv_player').value.trim(), url: $('#m-url').value.trim() }).catch((e) => toast(e.message, true));
     $('#m-tv_player').addEventListener('change', save);
     $('#m-url').addEventListener('change', save);
@@ -750,6 +751,39 @@ async function initPopups() {
 // ------------------------------------------------------------------ Device
 
 const DEVICE_FIELDS = ['device_name', 'ha_url', 'integration', 'home_override', 'admin_port', 'mqtt_host', 'mqtt_port', 'mqtt_user'];
+
+async function initSpeaker() {
+  const show = (st) => {
+    $('#sp-enabled').checked = st.enabled;
+    $('#sp-wake').checked = st.wake_tv;
+    $('#sp-unpaired').checked = st.unpaired_access;
+    $('#sp-delay').value = st.output_delay_ms;
+    $('#ss-status').textContent = !st.enabled ? 'Off.'
+      : st.connected ? `Connected to ${st.server || 'Music Assistant'}${st.paired ? ', paired' : ', not paired yet'}.${st.title ? ` Playing ${st.title}${st.artist ? ` by ${st.artist}` : ''}.` : ''}`
+      : st.listening ? `Waiting for Music Assistant to find "${st.name}" on the network.` : "Couldn't start. See the Logs page.";
+  };
+  show(await api('sendspin'));
+  $('#sp-save').addEventListener('click', async () => {
+    try {
+      show(await api('sendspin', {
+        enabled: $('#sp-enabled').checked, wake_tv: $('#sp-wake').checked, unpaired_access: $('#sp-unpaired').checked,
+        output_delay_ms: Number($('#sp-delay').value) || 0,
+      }));
+      toast('Speaker settings saved');
+    } catch (e) { toast(e.message, true); }
+  });
+  $('#sp-token').addEventListener('click', async () => {
+    try {
+      const st = await api('sendspin?reveal=1');
+      $('#sp-token-text').textContent = st.token || '';
+      $('#sp-token-box').hidden = false;
+    } catch (e) { toast(e.message, true); }
+  });
+  $('#sp-forget').addEventListener('click', async () => {
+    if (!confirm('Forget every Music Assistant pairing? Home Assistant pairs the TV again on its own.')) return;
+    try { show(await api('sendspin', { action: 'forget' })); toast('Pairings forgotten'); } catch (e) { toast(e.message, true); }
+  });
+}
 
 async function initAbout() {
   const s = await api('status');

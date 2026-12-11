@@ -40,7 +40,11 @@ class EspHomeServer(private val context: Context) {
         // Reporting API 1.12 keeps Home Assistant on the DeviceInfo-based capability path
         // (1.15+ would make it ask for a DeviceCapabilities message).
         private const val API_MAJOR = 1
-        private const val API_MINOR = 12
+        // 1.15: capabilities come from DeviceCapabilitiesResponse, which also carries the
+        // Sendspin client id Home Assistant hands to Music Assistant for pairing.
+        private const val API_MINOR = 15
+        private const val CAPABILITIES_REQ = 149; private const val CAPABILITIES_RESP = 150
+        private const val SENDSPIN_TOKEN_REQ = 159; private const val SENDSPIN_TOKEN_RESP = 160
         private const val ESPHOME_VERSION = "2026.11.0"
 
         // Message type ids
@@ -555,6 +559,8 @@ class EspHomeServer(private val context: Context) {
                     close()
                 }
                 DEVICE_INFO_REQ -> send(DEVICE_INFO_RESP, deviceInfo())
+                CAPABILITIES_REQ -> send(CAPABILITIES_RESP, capabilities())
+                SENDSPIN_TOKEN_REQ -> send(SENDSPIN_TOKEN_RESP, sendspinToken())
                 LIST_ENTITIES_REQ -> listEntities()
                 SUBSCRIBE_STATES -> {
                     subscribedStates = true
@@ -734,6 +740,26 @@ class EspHomeServer(private val context: Context) {
                     send(CAMERA_IMAGE, ProtoWriter().fixed32(1, kScreenshot).bytes(2, jpeg.copyOfRange(off, end)).bool(3, end == jpeg.size))
                     off = end
                 }
+            }
+        }
+
+        /** API 1.15 capabilities: voice features (as in DeviceInfo) and Sendspin pairing. */
+        private fun capabilities(): ProtoWriter {
+            val w = ProtoWriter()
+            if (Prefs.voiceEnabled) w.message(2, ProtoWriter().uint32(1, VOICE_FEATURES))
+            if (uk.co.tsasystems.tvhub.sendspin.Sendspin.enabled) {
+                w.message(6, ProtoWriter().uint32(1, 1).string(2, uk.co.tsasystems.tvhub.sendspin.Sendspin.clientId))
+            }
+            return w
+        }
+
+        /** The Sendspin pairing token, only over an encrypted connection. */
+        private fun sendspinToken(): ProtoWriter {
+            val ss = uk.co.tsasystems.tvhub.sendspin.Sendspin
+            return when {
+                !ss.enabled -> ProtoWriter().enumValue(1, 3)
+                EncryptionKey.get() == null -> ProtoWriter().enumValue(1, 2)
+                else -> ProtoWriter().enumValue(1, 1).string(2, ss.pairingToken)
             }
         }
 
