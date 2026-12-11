@@ -156,6 +156,11 @@
           <div class="icon-picks" id="te-picks"></div>
         </div>
 
+        <h2>Rooms</h2>
+        <p class="sub">Big photo cards with a live summary of the room (lights on and temperature, from its Home Assistant area). OK opens the room's dashboard, or Home Assistant's page for the area. Photos can be Home Assistant paths such as <code>/local/rooms/kitchen.jpg</code> (files in its <code>www</code> folder) or web addresses.</p>
+        <div id="l-rooms" class="rows"></div>
+        <button class="btn ghost" id="add-room">Add room</button>
+
         <h2>Dashboards</h2>
         <div id="l-dash" class="rows"></div>
         <button class="btn ghost" id="add-dash">Add dashboard</button>
@@ -449,6 +454,7 @@
   </div>
 
   <datalist id="entities"></datalist>
+  <datalist id="areas"></datalist>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="/static/admin.js" type="module"></script>
 </body>

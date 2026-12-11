@@ -264,6 +264,13 @@ See [`homeassistant/launcher-config.example.json`](homeassistant/launcher-config
 - `pinned_apps` / `hidden_apps`: package names
 - `weather_entity`: shown in the header and on the clock screensaver
 
+### Rooms
+
+Room cards are big photos with the room's name and a live summary (lights on and temperature, from its
+Home Assistant area). OK opens the room's dashboard, or Home Assistant's page for the area. Add them on
+the admin page's Home screen tab; photos can be Home Assistant paths such as `/local/rooms/kitchen.jpg`
+(the `www` folder) or web addresses. The home screen uses the Outfit typeface (SIL Open Font License).
+
 ### Icons
 
 Tiles and glance chips use the same icons as Home Assistant (Material Design Icons): an icon you set on

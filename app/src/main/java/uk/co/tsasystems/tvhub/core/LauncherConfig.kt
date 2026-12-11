@@ -11,6 +11,9 @@ import uk.co.tsasystems.tvhub.mqtt.MqttBridge
 data class HaTile(val entity: String, val name: String?, val icon: String?)
 data class DashboardLink(val name: String, val path: String)
 
+/** A room card: a photo, a Home Assistant area for its live summary, and what OK opens. */
+data class RoomCard(val name: String, val area: String?, val image: String?, val dashboard: String?)
+
 /**
  * Home screen layout, sent from Home Assistant or the admin page as JSON:
  *
@@ -42,11 +45,12 @@ data class LauncherConfig(
     val glance: List<HaTile> = emptyList(),
     val tiles: List<HaTile> = emptyList(),
     val dashboards: List<DashboardLink> = emptyList(),
+    val rooms: List<RoomCard> = emptyList(),
     val pinnedApps: List<String> = emptyList(),
     val hiddenApps: Set<String> = emptySet(),
 ) {
     companion object {
-        val DEFAULT_SECTIONS = listOf("glance", "favourites", "tiles", "dashboards", "apps")
+        val DEFAULT_SECTIONS = listOf("glance", "favourites", "rooms", "tiles", "dashboards", "apps")
         val ALL_SECTIONS = DEFAULT_SECTIONS
 
         fun parse(json: String): LauncherConfig {
@@ -65,6 +69,15 @@ data class LauncherConfig(
                 dashboards = o.optJSONArray("dashboards").objects().mapNotNull {
                     val path = it.optString("path")
                     if (path.isBlank()) null else DashboardLink(it.optString("name").ifBlank { path }, path)
+                },
+                rooms = o.optJSONArray("rooms").objects().mapNotNull {
+                    val n = it.optString("name").trim()
+                    if (n.isBlank()) null else RoomCard(
+                        n,
+                        it.optString("area").trim().ifBlank { null },
+                        it.optString("image").trim().ifBlank { null },
+                        it.optString("dashboard").trim().ifBlank { null },
+                    )
                 },
                 pinnedApps = o.optJSONArray("pinned_apps").strings(),
                 hiddenApps = o.optJSONArray("hidden_apps").strings().toSet(),

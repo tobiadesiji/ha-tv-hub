@@ -85,7 +85,40 @@ import kotlin.random.Random
 
 @Composable
 fun TvHubTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF5AC8FA)), content = content)
+    MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF5AC8FA))) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.tv.material3.LocalTextStyle provides androidx.tv.material3.LocalTextStyle.current.merge(
+                androidx.compose.ui.text.TextStyle(fontFamily = Outfit),
+            ),
+            content = content,
+        )
+    }
+}
+
+/** Outfit (SIL Open Font License): a clean geometric sans that reads well from across the room. */
+val Outfit = androidx.compose.ui.text.font.FontFamily(
+    androidx.compose.ui.text.font.Font(uk.co.tsasystems.tvhub.R.font.outfit_extralight, FontWeight.ExtraLight),
+    androidx.compose.ui.text.font.Font(uk.co.tsasystems.tvhub.R.font.outfit_light, FontWeight.Light),
+    androidx.compose.ui.text.font.Font(uk.co.tsasystems.tvhub.R.font.outfit_regular, FontWeight.Normal),
+    androidx.compose.ui.text.font.Font(uk.co.tsasystems.tvhub.R.font.outfit_medium, FontWeight.Medium),
+    androidx.compose.ui.text.font.Font(uk.co.tsasystems.tvhub.R.font.outfit_semibold, FontWeight.SemiBold),
+    androidx.compose.ui.text.font.Font(uk.co.tsasystems.tvhub.R.font.outfit_bold, FontWeight.Bold),
+)
+
+/**
+ * Keeps the focused row (and card) about a quarter of the way in, gliding there with an eased
+ * animation, like Google TV, instead of snapping to the edge.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private object PivotScroll : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> =
+        androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f))
+
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val target = containerSize * 0.26f
+        val leading = if (size <= containerSize && containerSize - target < size) containerSize - size else target
+        return offset - leading
+    }
 }
 
 private object ArtCache {
@@ -132,6 +165,14 @@ fun LauncherScreen(
     var detailTile by remember { mutableStateOf<HaTile?>(null) }
     var ambient by remember { mutableStateOf<ImageBitmap?>(null) }
     val nowPlaying by uk.co.tsasystems.tvhub.media.MediaWatcher.now.collectAsState()
+    val roomSummaries by RoomSummaries.summaries.collectAsState()
+    val roomAreas = config.rooms.mapNotNull { it.area }
+    LaunchedEffect(roomAreas) {
+        while (roomAreas.isNotEmpty()) {
+            withContext(Dispatchers.IO) { RoomSummaries.refresh(roomAreas) }
+            delay(60_000)
+        }
+    }
     var appOptions by remember { mutableStateOf<AppEntry?>(null) }
     var showHidden by remember { mutableStateOf(false) }
 
@@ -140,6 +181,7 @@ fun LauncherScreen(
     val focusSection = sections.firstOrNull {
         when (it) {
             "favourites" -> pinned.isNotEmpty()
+            "rooms" -> config.rooms.isNotEmpty()
             "tiles" -> config.tiles.isNotEmpty()
             "apps" -> others.isNotEmpty() || hiddenApps.isNotEmpty()
             "dashboards" -> true
@@ -161,6 +203,8 @@ fun LauncherScreen(
         ThemeBackground(theme, config.wallpaper)
         AmbientArt(ambient)
 
+        @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides PivotScroll) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 48.dp, vertical = 28.dp),
@@ -175,6 +219,19 @@ fun LauncherScreen(
                     Section("Favourites", theme) {
                         itemsIndexed(pinned) { i, app ->
                             AppCard(app, look, Modifier.initialFocus("favourites", i), { appOptions = app }, { ambient = it }) { onApp(app) }
+                        }
+                    }
+                }
+
+                "rooms" -> if (config.rooms.isNotEmpty()) item {
+                    Section("Rooms", theme) {
+                        itemsIndexed(config.rooms) { i, room ->
+                            RoomCardView(room, room.area?.let { roomSummaries[it] }, theme, Modifier.initialFocus("rooms", i)) {
+                                when {
+                                    room.dashboard != null -> onDashboard(room.dashboard)
+                                    room.area != null -> onDashboard("/config/areas/area/${room.area}")
+                                }
+                            }
                         }
                     }
                 }
@@ -238,6 +295,7 @@ fun LauncherScreen(
                     item { ActionCard("mdi:android", "Android settings", look, Modifier) { onSystemSettings() } }
                 }
             }
+        }
         }
 
         detailTile?.let { tile ->
@@ -424,6 +482,51 @@ private fun NowPlayingCard(np: uk.co.tsasystems.tvhub.media.NowPlaying, theme: H
                 Text(np.title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (np.artist.isNotBlank()) {
                     Text(np.artist, fontSize = 15.sp, color = theme.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+/** A room: its photo, name and live summary. OK opens its dashboard (or Home Assistant's area page). */
+@Composable
+private fun RoomCardView(
+    room: uk.co.tsasystems.tvhub.core.RoomCard,
+    summary: String?,
+    theme: HubTheme,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    val photo by produceState<ImageBitmap?>(null, room.image) { value = room.image?.let { loadImage(it) } }
+    Surface(
+        onClick = onClick,
+        modifier = modifier.size(width = 352.dp, height = 198.dp),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(theme.radius + 4.dp)),
+        colors = surfaceColors(theme),
+        border = surfaceBorder(theme),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+        glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(theme.accent.copy(alpha = 0.5f), 20.dp)),
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            val img = photo
+            if (img != null) {
+                Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            } else {
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.linearGradient(listOf(theme.accent.copy(alpha = 0.35f), theme.card)),
+                    ),
+                )
+            }
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.78f)),
+                ),
+            )
+            Column(Modifier.align(Alignment.BottomStart).padding(18.dp)) {
+                Text(room.name, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1)
+                if (!summary.isNullOrBlank()) {
+                    Text(summary, fontSize = 16.sp, color = Color.White.copy(alpha = 0.82f), maxLines = 1)
                 }
             }
         }

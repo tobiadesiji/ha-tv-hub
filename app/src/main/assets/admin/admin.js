@@ -238,6 +238,7 @@ const THEMES = [
 const SECTION_NAMES = {
   glance: 'At a glance',
   favourites: 'Favourite apps',
+  rooms: 'Rooms',
   tiles: 'Home Assistant tiles',
   dashboards: 'Dashboards and settings',
   apps: 'All apps',
@@ -259,6 +260,7 @@ async function initHome() {
     glance: cfg.glance || [],
     tiles: cfg.tiles || [],
     dashboards: cfg.dashboards || [],
+    rooms: cfg.rooms || [],
     pinned_apps: cfg.pinned_apps || [],
     hidden_apps: cfg.hidden_apps || [],
   };
@@ -276,6 +278,11 @@ async function initHome() {
   renderEntityRows('#l-glance', layout.glance, 'sensor.outside_temperature', 'Label (optional)', 'No chips yet.');
   renderTiles();
   renderDashboards();
+  renderRooms();
+  $('#add-room').addEventListener('click', () => { layout.rooms.push({ name: '', area: '', image: '', dashboard: '' }); renderRooms(true); });
+  api('ha/areas').then((areas) => {
+    $('#areas').innerHTML = areas.map((a) => `<option value="${esc(a.area_id)}">${esc(a.name)}</option>`).join('');
+  }).catch(() => {});
   renderApps(apps);
 
   $('#add-glance').addEventListener('click', () => { layout.glance.push({ entity: '', name: '', icon: '' }); renderEntityRows('#l-glance', layout.glance, 'sensor.outside_temperature', 'Label (optional)', 'No chips yet.', true); });
@@ -525,6 +532,25 @@ function initTileEditor() {
   $('#te-done').addEventListener('click', () => { editing = -1; renderTiles(); renderTileEditor(); });
 }
 
+function renderRooms(focusLast = false) {
+  const box = $('#l-rooms');
+  box.innerHTML = '';
+  layout.rooms.forEach((r, i) => {
+    const row = document.createElement('div');
+    row.className = 'row room';
+    const name = input(r.name, 'Living room', (v) => (r.name = v));
+    const area = input(r.area, 'Area in Home Assistant', (v) => (r.area = v));
+    area.setAttribute('list', 'areas');
+    const image = input(r.image, '/local/rooms/living-room.jpg', (v) => (r.image = v));
+    const dash = input(r.dashboard, 'Dashboard (optional)', (v) => (r.dashboard = v));
+    [[name, 'Room name'], [area, 'Area'], [image, 'Photo'], [dash, 'Dashboard path']].forEach(([el, l]) => el.setAttribute('aria-label', l));
+    row.append(name, area, image, dash, tools(layout.rooms, i, renderRooms));
+    box.append(row);
+  });
+  if (!layout.rooms.length) box.innerHTML = '<p class="sub">No rooms yet.</p>';
+  if (focusLast) $$('.row.room input', box).at(-4)?.focus();
+}
+
 function renderDashboards(focusLast = false) {
   const box = $('#l-dash');
   box.innerHTML = '';
@@ -603,6 +629,9 @@ async function saveHome() {
     glance: cleanEntities(layout.glance),
     tiles: cleanEntities(layout.tiles),
     dashboards: layout.dashboards.filter((d) => d.path.trim()).map((d) => ({ name: d.name.trim() || d.path.trim(), path: d.path.trim() })),
+    rooms: layout.rooms.filter((r) => r.name.trim()).map((r) => ({
+      name: r.name.trim(), area: r.area?.trim() || undefined, image: r.image?.trim() || undefined, dashboard: r.dashboard?.trim() || undefined,
+    })),
   };
   try {
     await api('launcher', clean);

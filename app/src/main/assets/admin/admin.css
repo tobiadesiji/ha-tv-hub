@@ -274,3 +274,5 @@ output { color: var(--text); font-weight: 700; }
   .te-icon { grid-template-columns: 56px minmax(0, 1fr); }
   .te-icon .btn { grid-column: 1 / -1; }
 }
+.row.room { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr) auto; }
+@media (max-width: 900px) { .row.room { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; } }

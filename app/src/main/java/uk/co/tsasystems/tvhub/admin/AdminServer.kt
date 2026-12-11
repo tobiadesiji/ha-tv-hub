@@ -208,6 +208,12 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
                 ok()
             }
             Method.GET to "ha/entities" -> json(haEntities())
+            Method.GET to "ha/areas" -> {
+                val res = uk.co.tsasystems.tvhub.ha.HaAuth.wsAll(Prefs.haToken, listOf(JSONObject().put("type", "config/area_registry/list"))).first() as? JSONArray ?: JSONArray()
+                val out = JSONArray()
+                for (i in 0 until res.length()) res.optJSONObject(i)?.let { a -> out.put(JSONObject().put("area_id", a.optString("area_id")).put("name", a.optString("name"))) }
+                json(out)
+            }
             Method.GET to "logs" -> NanoHTTPD.newFixedLengthResponse(Response.Status.OK, "text/plain; charset=utf-8", logs())
             Method.GET to "export" -> json(exportConfig())
             Method.POST to "import" -> {
