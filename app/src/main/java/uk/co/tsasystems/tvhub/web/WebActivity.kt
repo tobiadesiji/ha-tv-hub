@@ -147,11 +147,11 @@ class WebActivity : Activity() {
                 if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                     okDownAt = SystemClock.uptimeMillis()
                     touch(MotionEvent.ACTION_DOWN, okDownAt)
-                    pointer.pressed = true
+                    pointer.down = true
                     showPointer()
                 } else if (event.action == KeyEvent.ACTION_UP) {
                     touch(MotionEvent.ACTION_UP, okDownAt)
-                    pointer.pressed = false
+                    pointer.down = false
                     showPointer()
                 }
                 return true
@@ -185,7 +185,7 @@ class WebActivity : Activity() {
     private class PointerView(context: Context) : View(context) {
         var x0 = 0f
         var y0 = 0f
-        var pressed = false
+        var down = false
             set(v) { field = v; invalidate() }
         private val d = context.resources.displayMetrics.density
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
@@ -197,7 +197,7 @@ class WebActivity : Activity() {
         init { isFocusable = false; isClickable = false }
 
         override fun onDraw(canvas: Canvas) {
-            val r = (if (pressed) 9f else 12f) * d
+            val r = (if (down) 9f else 12f) * d
             canvas.drawCircle(x0 + 1.5f * d, y0 + 2.5f * d, r + 2f * d, shadow)
             canvas.drawCircle(x0, y0, r, fill)
             canvas.drawCircle(x0, y0, r, ring)
