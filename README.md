@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo.svg" alt="HA TV Hub for Home Assistant" width="480"></p>
+
 # HA TV Hub
 
 An Android TV / Google TV app that makes the TV a first-class Home Assistant device. It works as a
