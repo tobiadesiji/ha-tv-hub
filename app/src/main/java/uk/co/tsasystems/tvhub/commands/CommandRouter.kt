@@ -72,6 +72,18 @@ object CommandRouter {
         }
     }
 
+    /** Restarts the app: the launcher comes back a moment later. */
+    private fun restartApp(context: Context) {
+        val intent = Intent(context, LauncherActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val pi = android.app.PendingIntent.getActivity(
+            context, 7, intent, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_CANCEL_CURRENT,
+        )
+        context.getSystemService(android.app.AlarmManager::class.java)
+            ?.set(android.app.AlarmManager.ELAPSED_REALTIME, android.os.SystemClock.elapsedRealtime() + 1500, pi)
+        Log.i(TAG, "Restarting")
+        main.postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 300)
+    }
+
     private fun dispatch(context: Context, cmd: JSONObject) {
         when (val action = cmd.optString("action")) {
             "launch_app" -> {
@@ -80,6 +92,7 @@ object CommandRouter {
                     query.equals("Home", ignoreCase = true) || query.isBlank() -> LauncherActivity.bringToFront(context)
                     else -> {
                         val pkg = AppCatalog.find(context, query)?.packageName ?: query
+                        uk.co.tsasystems.tvhub.kiosk.Kiosk.allow(pkg)
                         if (!AppCatalog.launch(context, pkg)) Log.w(TAG, "Could not launch $query")
                     }
                 }
@@ -142,6 +155,27 @@ object CommandRouter {
             "back" -> HubAccessibilityService.instance?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
                 ?: Log.w(TAG, "Back needs the accessibility service")
             "reload" -> WebActivity.reloadCurrent()
+            "go_to_dashboard" -> uk.co.tsasystems.tvhub.kiosk.Kiosk.goToDashboard(context)
+            "bring_to_front" -> if (uk.co.tsasystems.tvhub.kiosk.Kiosk.enabled) {
+                uk.co.tsasystems.tvhub.kiosk.Kiosk.goToDashboard(context)
+            } else {
+                LauncherActivity.bringToFront(context)
+            }
+            "restart_app" -> restartApp(context)
+            "clear_cache" -> WebActivity.clearCache(context)
+            "dismiss_notifications" -> uk.co.tsasystems.tvhub.media.MediaListener.instance?.cancelAllNotifications()
+                ?: Log.w(TAG, "Dismissing notifications needs notification access")
+            "now_playing" -> uk.co.tsasystems.tvhub.music.NowPlayingActivity.open(context)
+            "show_music_assistant" -> uk.co.tsasystems.tvhub.music.MusicAssistant.openFullScreen(context)
+            "kiosk" -> {
+                val on = when (val s = cmd.opt("state")) {
+                    is Boolean -> s
+                    else -> (s?.toString()?.lowercase() ?: "") in setOf("on", "true", "1")
+                }
+                cmd.optString("page").takeIf { it.isNotBlank() }?.let { uk.co.tsasystems.tvhub.kiosk.Kiosk.page = it }
+                uk.co.tsasystems.tvhub.kiosk.Kiosk.enabled = on
+                if (on) uk.co.tsasystems.tvhub.kiosk.Kiosk.goToDashboard(context)
+            }
 
             "volume" -> setVolume(context, cmd.optDouble("level", -1.0))
 

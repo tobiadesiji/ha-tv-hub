@@ -126,6 +126,12 @@ object HaWebView {
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
 
+            // Home Assistant changes pages without reloading; this catches those too.
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                uk.co.tsasystems.tvhub.esphome.EspHomeServer.current?.pushStates()
+            }
+
             override fun onPageFinished(view: WebView, url: String) {
                 // Older WebViews without document-start scripts: if HA sent us to its login page,
                 // store the token and go back to where we were heading.

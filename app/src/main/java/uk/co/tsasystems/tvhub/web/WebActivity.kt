@@ -17,6 +17,7 @@ import android.view.WindowManager
 import android.webkit.WebView
 import android.widget.FrameLayout
 import uk.co.tsasystems.tvhub.commands.CommandRouter
+import uk.co.tsasystems.tvhub.kiosk.Kiosk
 import java.lang.ref.WeakReference
 
 /**
@@ -38,6 +39,20 @@ class WebActivity : Activity() {
 
         fun reloadCurrent() {
             current?.get()?.webView?.reload()
+        }
+
+        /** The address of the page on screen, or "" when no web page is open. */
+        val currentUrl: String get() = current?.get()?.let { a -> if (a.isFinishing) null else a.webView.url } ?: ""
+
+        /** Clears the web view's cache (pages and images); sign-ins and settings stay. */
+        fun clearCache(context: Context) {
+            val open = current?.get()?.webView
+            if (open != null) {
+                open.clearCache(true)
+                open.reload()
+            } else {
+                runCatching { WebView(context.applicationContext).apply { clearCache(true); destroy() } }
+            }
         }
     }
 
@@ -165,13 +180,68 @@ class WebActivity : Activity() {
                 return true
             }
             KeyEvent.KEYCODE_BACK -> {
+                if (Kiosk.locked) {
+                    // Kiosk mode: Back stays on the dashboard; holding it for 3 seconds asks to leave.
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) backDownAt = SystemClock.uptimeMillis()
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0 &&
+                        SystemClock.uptimeMillis() - backDownAt > 3000 && !askingPin
+                    ) {
+                        askToLeave()
+                    } else if (event.action == KeyEvent.ACTION_UP && SystemClock.uptimeMillis() - backDownAt < 1000) {
+                        if (webView.canGoBack()) webView.goBack() else if (webView.url != Kiosk.startUrl()) webView.loadUrl(Kiosk.startUrl())
+                    }
+                    return true
+                }
                 if (event.action == KeyEvent.ACTION_UP) {
                     if (webView.canGoBack()) webView.goBack() else finish()
                 }
                 return true
             }
+            KeyEvent.KEYCODE_MENU -> {
+                if (Kiosk.locked) {
+                    if (event.action == KeyEvent.ACTION_UP && !askingPin) askToLeave()
+                    return true
+                }
+            }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    private var backDownAt = 0L
+    private var askingPin = false
+
+    /** Kiosk mode: the PIN unlocks for 10 minutes and opens the launcher. */
+    private fun askToLeave() {
+        if (!Kiosk.hasPin) {
+            leaveKiosk()
+            return
+        }
+        askingPin = true
+        val input = android.widget.EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            hint = "PIN"
+            textSize = 24f
+            gravity = android.view.Gravity.CENTER
+        }
+        val dialog = android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Leave kiosk mode")
+            .setMessage("Enter the PIN to use the TV freely for 10 minutes.")
+            .setView(input)
+            .setPositiveButton("Unlock") { _, _ ->
+                if (Kiosk.checkPin(input.text.toString())) leaveKiosk()
+                else android.widget.Toast.makeText(this, "Wrong PIN", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancel", null)
+            .setOnDismissListener { askingPin = false; webView.requestFocus() }
+            .create()
+        dialog.show()
+        input.requestFocus()
+    }
+
+    private fun leaveKiosk() {
+        Kiosk.unlock()
+        uk.co.tsasystems.tvhub.launcher.LauncherActivity.bringToFront(this)
+        finish()
     }
 
     override fun onDestroy() {

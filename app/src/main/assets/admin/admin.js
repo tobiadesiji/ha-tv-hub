@@ -241,6 +241,7 @@ const SECTION_NAMES = {
   glance: 'At a glance',
   favourites: 'Favourite apps',
   rooms: 'Rooms',
+  music: 'Music',
   tiles: 'Home Assistant tiles',
   dashboards: 'Dashboards and settings',
   apps: 'All apps',
@@ -281,6 +282,19 @@ async function initHome() {
   renderTiles();
   renderDashboards();
   renderRooms();
+  $('#l-music_player').value = layout.music_player || '';
+  $('#l-music_player').addEventListener('input', (e) => { layout.music_player = e.target.value; });
+  api('music').then((m) => {
+    $('#ma-players').innerHTML = (m.players || []).map((p) => `<option value="${esc(p.entity_id)}">${esc(p.name)}</option>`).join('');
+    $('#m-tv_player').value = m.tv_player_set || '';
+    $('#m-url').value = m.url || '';
+    $('#m-note').textContent = !m.available ? 'Music Assistant isn\'t set up in Home Assistant, so the Music rows stay hidden.'
+      : m.tv_player ? `This TV is ${m.tv_player} in Music Assistant.`
+      : 'To play music on this TV, add "' + (m.tv_entity || 'this TV\'s Media player') + '" in Music Assistant (Settings, Providers, Home Assistant MediaPlayers).';
+    const save = () => api('music', { tv_player: $('#m-tv_player').value.trim(), url: $('#m-url').value.trim() }).catch((e) => toast(e.message, true));
+    $('#m-tv_player').addEventListener('change', save);
+    $('#m-url').addEventListener('change', save);
+  }).catch(() => {});
   $('#add-room').addEventListener('click', () => { layout.rooms.push({ name: '', area: '', image: '', dashboard: '' }); renderRooms(true); });
   api('ha/areas').then((areas) => {
     $('#areas').innerHTML = areas.map((a) => `<option value="${esc(a.area_id)}">${esc(a.name)}</option>`).join('');
@@ -628,6 +642,8 @@ async function saveHome() {
     accent: $('#l-accent').dataset.set ? $('#l-accent').value : '',
     card_size: $('#l-card').value,
     sections: sectionList.filter((x) => x.on).map((x) => x.id),
+    sections_hidden: sectionList.filter((x) => !x.on).map((x) => x.id),
+    music_player: (layout.music_player || '').trim() || undefined,
     glance: cleanEntities(layout.glance),
     tiles: cleanEntities(layout.tiles),
     dashboards: layout.dashboards.filter((d) => d.path.trim()).map((d) => ({ name: d.name.trim() || d.path.trim(), path: d.path.trim() })),
@@ -735,7 +751,34 @@ async function initPopups() {
 
 const DEVICE_FIELDS = ['device_name', 'ha_url', 'integration', 'home_override', 'admin_port', 'mqtt_host', 'mqtt_port', 'mqtt_user'];
 
+async function initKiosk() {
+  const k = await api('kiosk');
+  $('#k-enabled').checked = !!k.enabled;
+  $('#k-page').value = k.page || '';
+  const note = () => { $('#k-pin-note').textContent = k.has_pin ? 'A PIN is set. Type a new one to change it.' : 'No PIN yet: without one, holding Back for 3 seconds leaves kiosk mode.'; };
+  note();
+  api('ha/dashboards').then((list) => {
+    $('#k-dashboards').innerHTML = list.map((d) => `<option value="${esc(d.path)}">${esc(d.name)}</option>`).join('');
+  }).catch(() => {});
+  $('#save-kiosk').addEventListener('click', async () => {
+    try {
+      const body = { enabled: $('#k-enabled').checked, page: $('#k-page').value.trim() };
+      const pin = $('#k-pin').value.trim();
+      if (pin) {
+        if (!/^\d{4,8}$/.test(pin)) { toast('Use 4 to 8 digits for the PIN', true); return; }
+        body.pin = pin;
+      }
+      Object.assign(k, await api('kiosk', body));
+      $('#k-pin').value = '';
+      note();
+      $('#k-status').textContent = k.enabled ? 'Kiosk mode is on.' : 'Kiosk mode is off.';
+      toast('Kiosk mode saved');
+    } catch (e) { toast(e.message, true); }
+  });
+}
+
 async function initDevice() {
+  initKiosk().catch(() => {});
   const s = await api('settings');
   for (const k of DEVICE_FIELDS) { const el = $(`#s-${k}`); if (el) el.value = s[k] ?? ''; }
   $('#s-mqtt_pass').placeholder = s.mqtt_pass_set ? 'Unchanged' : 'Not set';

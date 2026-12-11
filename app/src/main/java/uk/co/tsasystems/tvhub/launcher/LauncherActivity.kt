@@ -52,6 +52,14 @@ class LauncherActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (uk.co.tsasystems.tvhub.kiosk.Kiosk.locked) {
+            // Kiosk mode: Home leads to the dashboard.
+            uk.co.tsasystems.tvhub.kiosk.Kiosk.goToDashboard(this)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         HubService.start(this)

@@ -87,6 +87,7 @@ class EspHomeServer(private val context: Context) {
         private const val LIST_UPDATE = 116
         private const val UPDATE_STATE = 117
         private const val UPDATE_CMD = 118
+        private const val LIST_CAMERA = 43; private const val CAMERA_IMAGE = 44; private const val CAMERA_REQ = 45
         private const val NOISE_SET_KEY_REQ = 124
         private const val NOISE_SET_KEY_RESP = 125
 
@@ -143,6 +144,10 @@ class EspHomeServer(private val context: Context) {
     private val kMediaArtist = keyFor("media_artist")
     private val kMediaApp = keyFor("media_app")
     private val kRemoteButton = keyFor("remote_button")
+    private val kKiosk = keyFor("kiosk_mode")
+    private val kKioskPage = keyFor("kiosk_page")
+    private val kCurrentPage = keyFor("current_page")
+    private val kScreenshot = keyFor("screenshot")
     private val extraButtons = listOf(
         Triple("reload", "Reload web view", "mdi:refresh"),
         Triple("close_overlays", "Close pop-ups", "mdi:close-box-multiple"),
@@ -150,6 +155,12 @@ class EspHomeServer(private val context: Context) {
         Triple("show_camera", "Show camera", "mdi:cctv"),
         Triple("close_camera", "Close camera", "mdi:cctv-off"),
         Triple("pair", "Pair with phone", "mdi:qrcode"),
+        Triple("go_to_dashboard", "Go to dashboard", "mdi:view-dashboard-outline"),
+        Triple("bring_to_front", "Bring to front", "mdi:flip-to-front"),
+        Triple("restart_app", "Restart app", "mdi:restart"),
+        Triple("clear_cache", "Clear cache", "mdi:broom"),
+        Triple("dismiss_notifications", "Dismiss notifications", "mdi:bell-cancel-outline"),
+        Triple("show_music_assistant", "Show Music Assistant", "mdi:music-box-multiple"),
         Triple("voice_talk", "Talk to Assist", "mdi:microphone"),
     )
     private val buttonKeys: Map<Int, String> =
@@ -584,6 +595,11 @@ class EspHomeServer(private val context: Context) {
                         pushStates()
                     }
                     kScreensaver -> CommandRouter.handleSet(context, "screensaver", if (msg.bool(2)) "ON" else "OFF")
+                    kKiosk -> {
+                        uk.co.tsasystems.tvhub.kiosk.Kiosk.enabled = msg.bool(2)
+                        if (msg.bool(2)) CommandRouter.run(context, JSONObject().put("action", "go_to_dashboard"))
+                        pushStates()
+                    }
                     kWakeWord -> {
                         Prefs.wakeWordEnabled = msg.bool(2)
                         android.os.Handler(android.os.Looper.getMainLooper()).post { uk.co.tsasystems.tvhub.voice.VoiceAssistant.refresh() }
@@ -604,6 +620,11 @@ class EspHomeServer(private val context: Context) {
                 }
                 TEXT_CMD -> when (msg.fixed32(1)) {
                     kOpenUrl -> CommandRouter.handleSet(context, "open_url", msg.string(2))
+                    kKioskPage -> {
+                        uk.co.tsasystems.tvhub.kiosk.Kiosk.page = msg.string(2)
+                        pushStates()
+                        if (uk.co.tsasystems.tvhub.kiosk.Kiosk.locked) CommandRouter.run(context, JSONObject().put("action", "go_to_dashboard"))
+                    }
                     kPopupTitle -> {
                         Prefs.setInternal("popup_title", msg.string(2))
                         pushStates()
@@ -623,6 +644,7 @@ class EspHomeServer(private val context: Context) {
                     }
                 }
                 EXECUTE_SERVICE -> executeService(msg)
+                CAMERA_REQ -> sendScreenshot()
                 else -> Unit // logs, HA states, time, etc.: not used
             }
         }
@@ -673,6 +695,33 @@ class EspHomeServer(private val context: Context) {
                 }
             }
             pushStates()
+        }
+
+        /** Home Assistant's Screenshot camera: what's on the TV now, as a JPEG, in chunks. */
+        private fun sendScreenshot() {
+            val svc = uk.co.tsasystems.tvhub.access.HubAccessibilityService.instance
+            if (svc == null) {
+                send(CAMERA_IMAGE, ProtoWriter().fixed32(1, kScreenshot).bool(3, true))
+                return
+            }
+            svc.screenshot { bmp ->
+                val jpeg = if (bmp == null) ByteArray(0) else {
+                    val w = minOf(bmp.width, 1280)
+                    val scaled = if (bmp.width > w) android.graphics.Bitmap.createScaledBitmap(bmp, w, bmp.height * w / bmp.width, true) else bmp
+                    ByteArrayOutputStream().also { scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+                }
+                if (jpeg.isEmpty()) {
+                    send(CAMERA_IMAGE, ProtoWriter().fixed32(1, kScreenshot).bool(3, true))
+                    return@screenshot
+                }
+                val chunk = 32 * 1024
+                var off = 0
+                while (off < jpeg.size) {
+                    val end = minOf(off + chunk, jpeg.size)
+                    send(CAMERA_IMAGE, ProtoWriter().fixed32(1, kScreenshot).bytes(2, jpeg.copyOfRange(off, end)).bool(3, end == jpeg.size))
+                    off = end
+                }
+            }
         }
 
         private fun listEntities() {
@@ -739,6 +788,10 @@ class EspHomeServer(private val context: Context) {
                     .strings(6, uk.co.tsasystems.tvhub.overlay.CameraCatalog.options()),
             )
             send(LIST_TEXT, base("open_url", "Open URL", "").string(5, "mdi:web").uint32(9, 255))
+            send(LIST_SWITCH, base("kiosk_mode", "Kiosk mode", "").string(5, "mdi:lock-outline"))
+            send(LIST_TEXT, base("kiosk_page", "Kiosk page", "").string(5, "mdi:view-dashboard-edit-outline").uint32(9, 255).enumValue(7, 1))
+            send(LIST_TEXT_SENSOR, base("current_page", "Current page", "").string(5, "mdi:web-box"))
+            send(LIST_CAMERA, base("screenshot", "Screenshot", "").string(6, "mdi:monitor-screenshot"))
             send(
                 LIST_EVENT,
                 base("notification_action", "Notification action", "")
@@ -819,6 +872,9 @@ class EspHomeServer(private val context: Context) {
             )
             if (Prefs.voiceEnabled) send(SWITCH_STATE, ProtoWriter().fixed32(1, kWakeWord).bool(2, Prefs.wakeWordEnabled))
             send(TEXT_STATE, ProtoWriter().fixed32(1, kPopupTitle).string(2, Prefs.getRaw("popup_title")))
+            send(SWITCH_STATE, ProtoWriter().fixed32(1, kKiosk).bool(2, uk.co.tsasystems.tvhub.kiosk.Kiosk.enabled))
+            send(TEXT_STATE, ProtoWriter().fixed32(1, kKioskPage).string(2, uk.co.tsasystems.tvhub.kiosk.Kiosk.page))
+            send(TEXT_SENSOR_STATE, ProtoWriter().fixed32(1, kCurrentPage).string(2, uk.co.tsasystems.tvhub.web.WebActivity.currentUrl.take(250)))
             send(TEXT_STATE, ProtoWriter().fixed32(1, kPopupMessage).string(2, Prefs.getRaw("popup_message")))
             send(NUMBER_STATE, ProtoWriter().fixed32(1, kPopupSeconds).float(2, (Prefs.getRaw("popup_seconds").toIntOrNull() ?: 15).toFloat()))
             val vol = DeviceState.volumePercent.value

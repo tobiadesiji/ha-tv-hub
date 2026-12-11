@@ -164,6 +164,16 @@
         <div id="l-rooms" class="rows"></div>
         <button class="btn ghost" id="add-room">Add room</button>
 
+        <h2>Music</h2>
+        <p class="sub">With Music Assistant in Home Assistant, the home screen gets Music rows: recently played albums, playlists and radio, plus a card that opens Music Assistant full screen. OK plays on the speaker below (or on this TV); hold OK to pick a speaker each time.</p>
+        <div class="field-row">
+          <label>Play on<input id="l-music_player" list="ma-players" placeholder="This TV"></label>
+          <label>This TV in Music Assistant<input id="m-tv_player" list="ma-players" placeholder="Found automatically"></label>
+          <label>Music Assistant address (optional)<input id="m-url" placeholder="http://192.168.1.128:8095"></label>
+        </div>
+        <datalist id="ma-players"></datalist>
+        <p class="sub" id="m-note"></p>
+
         <h2>Dashboards</h2>
         <div id="l-dash" class="rows"></div>
         <button class="btn ghost" id="add-dash">Add dashboard</button>
@@ -400,6 +410,17 @@
           </div>
         </details>
         <div class="savebar"><span id="dev-status"></span><button class="btn primary" id="save-dev">Save device settings</button></div>
+
+        <h2>Kiosk mode</h2>
+        <p class="sub">Keeps the TV on one Home Assistant dashboard. Home, Back and other apps lead back to it. To leave, hold Back for 3 seconds (or press Menu) and enter the PIN; the TV is then free for 10 minutes. Home Assistant can still open apps, pages and cameras, and the screensaver, pop-ups and voice keep working.</p>
+        <div class="field-row">
+          <label class="check"><input type="checkbox" id="k-enabled"> Kiosk mode on</label>
+          <label>Dashboard<input id="k-page" placeholder="/lovelace/home" list="k-dashboards"></label>
+          <label>PIN to leave (digits)<input id="k-pin" type="password" inputmode="numeric" autocomplete="new-password"></label>
+        </div>
+        <datalist id="k-dashboards"></datalist>
+        <p class="sub" id="k-pin-note"></p>
+        <div class="savebar"><span id="k-status"></span><button class="btn primary" id="save-kiosk">Save kiosk mode</button></div>
 
         <h2>Permissions</h2>
         <ul id="perms" class="health"></ul>

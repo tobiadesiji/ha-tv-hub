@@ -154,6 +154,18 @@ object MediaWatcher {
 
 /** Notification access: grants media session access. Notifications themselves aren't read or stored. */
 class MediaListener : NotificationListenerService() {
-    override fun onListenerConnected() = MediaWatcher.start(this)
-    override fun onListenerDisconnected() = MediaWatcher.stop()
+    companion object {
+        @Volatile var instance: MediaListener? = null
+            private set
+    }
+
+    override fun onListenerConnected() {
+        instance = this
+        MediaWatcher.start(this)
+    }
+
+    override fun onListenerDisconnected() {
+        instance = null
+        MediaWatcher.stop()
+    }
 }

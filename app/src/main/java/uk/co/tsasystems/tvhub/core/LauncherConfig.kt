@@ -46,16 +46,29 @@ data class LauncherConfig(
     val tiles: List<HaTile> = emptyList(),
     val dashboards: List<DashboardLink> = emptyList(),
     val rooms: List<RoomCard> = emptyList(),
+    /** Where the Music row plays: a Music Assistant player (default: this TV, if Music Assistant has it). */
+    val musicPlayer: String? = null,
     val pinnedApps: List<String> = emptyList(),
     val hiddenApps: Set<String> = emptySet(),
 ) {
     companion object {
-        val DEFAULT_SECTIONS = listOf("glance", "favourites", "rooms", "tiles", "dashboards", "apps")
+        val DEFAULT_SECTIONS = listOf("glance", "favourites", "rooms", "music", "tiles", "dashboards", "apps")
+        /** Sections that existed before hidden sections were saved; anything else is new. */
+        private val ORIGINAL_SECTIONS = setOf("glance", "favourites", "tiles", "dashboards", "apps")
         val ALL_SECTIONS = DEFAULT_SECTIONS
 
         fun parse(json: String): LauncherConfig {
             val o = JSONObject(json)
-            val sections = o.optJSONArray("sections").strings().filter { it in ALL_SECTIONS }
+            val saved = o.optJSONArray("sections").strings().filter { it in ALL_SECTIONS }
+            // Sections added in later versions appear in their default place unless hidden on purpose.
+            val hidden = if (o.has("sections_hidden")) o.optJSONArray("sections_hidden").strings().toSet()
+                else ORIGINAL_SECTIONS - saved.toSet()
+            val sections = saved.toMutableList()
+            for ((i, id) in DEFAULT_SECTIONS.withIndex()) {
+                if (id in sections || id in hidden) continue
+                val before = DEFAULT_SECTIONS.take(i).lastOrNull { it in sections }
+                sections.add(if (before == null) 0 else sections.indexOf(before) + 1, id)
+            }
             return LauncherConfig(
                 title = o.optString("title").ifBlank { null },
                 theme = o.optString("theme").ifBlank { "classic" },
@@ -70,6 +83,7 @@ data class LauncherConfig(
                     val path = it.optString("path")
                     if (path.isBlank()) null else DashboardLink(it.optString("name").ifBlank { path }, path)
                 },
+                musicPlayer = o.optString("music_player").trim().ifBlank { null },
                 rooms = o.optJSONArray("rooms").objects().mapNotNull {
                     val n = it.optString("name").trim()
                     if (n.isBlank()) null else RoomCard(

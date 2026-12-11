@@ -150,7 +150,13 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
                 applySettings(body)
                 json(settings())
             }
-            Method.GET to "launcher" -> json(JSONObject(Prefs.launcherConfigJson.ifBlank { "{}" }))
+            Method.GET to "launcher" -> {
+                val raw = JSONObject(Prefs.launcherConfigJson.ifBlank { "{}" })
+                // The sections as the TV shows them, including ones added in newer versions.
+                val effective = runCatching { uk.co.tsasystems.tvhub.core.LauncherConfig.parse(raw.toString()).sections }.getOrNull()
+                if (effective != null) raw.put("sections", JSONArray(effective))
+                json(raw)
+            }
             Method.POST to "launcher" -> {
                 saveLauncher(body)
                 ok()
@@ -208,6 +214,35 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
                 ok()
             }
             Method.GET to "ha/entities" -> json(haEntities())
+            Method.GET to "ha/dashboards" -> {
+                val res = uk.co.tsasystems.tvhub.ha.HaAuth.wsAll(Prefs.haToken, listOf(JSONObject().put("type", "lovelace/dashboards/list"))).first() as? JSONArray ?: JSONArray()
+                val out = JSONArray().put(JSONObject().put("path", "/lovelace").put("name", "Overview"))
+                for (i in 0 until res.length()) res.optJSONObject(i)?.let { d ->
+                    out.put(JSONObject().put("path", "/" + d.optString("url_path")).put("name", d.optString("title")))
+                }
+                json(out)
+            }
+            Method.GET to "music" -> json(musicJson())
+            Method.POST to "music" -> {
+                if (body.has("tv_player")) Prefs.setInternal("ma_tv_player", body.optString("tv_player").trim())
+                if (body.has("url")) Prefs.setInternal("ma_url", body.optString("url").trim())
+                json(musicJson())
+            }
+            Method.GET to "kiosk" -> json(kioskJson())
+            Method.POST to "kiosk" -> {
+                val k = uk.co.tsasystems.tvhub.kiosk.Kiosk
+                if (body.has("page")) k.page = body.optString("page")
+                body.optString("pin").takeIf { it.isNotBlank() }?.let { k.setPin(it) }
+                if (body.has("enabled")) {
+                    val on = body.optBoolean("enabled")
+                    val was = k.enabled
+                    k.enabled = on
+                    if (on) CommandRouter.run(context, JSONObject().put("action", "go_to_dashboard"))
+                    else if (was) uk.co.tsasystems.tvhub.launcher.LauncherActivity.bringToFront(context)
+                }
+                uk.co.tsasystems.tvhub.esphome.EspHomeServer.current?.pushStates()
+                json(kioskJson())
+            }
             Method.GET to "ha/areas" -> {
                 val res = uk.co.tsasystems.tvhub.ha.HaAuth.wsAll(Prefs.haToken, listOf(JSONObject().put("type", "config/area_registry/list"))).first() as? JSONArray ?: JSONArray()
                 val out = JSONArray()
@@ -393,6 +428,24 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
                 .put("screen", DeviceState.screenOn.value)
                 .put("screensaver", DeviceState.screensaverActive.value)
                 .put("volume", DeviceState.volumePercent.value ?: JSONObject.NULL))
+    }
+
+    private fun musicJson(): JSONObject {
+        val ma = uk.co.tsasystems.tvhub.music.MusicAssistant
+        val players = ma.players()
+        val out = JSONArray()
+        players.forEach { out.put(JSONObject().put("entity_id", it.entityId).put("name", it.name)) }
+        return JSONObject()
+            .put("available", players.isNotEmpty())
+            .put("players", out)
+            .put("tv_player", ma.tvPlayer() ?: "")
+            .put("tv_player_set", Prefs.getRaw("ma_tv_player"))
+            .put("tv_entity", Prefs.deviceName.removeSuffix(" TV Hub") + " Media")
+            .put("url", Prefs.getRaw("ma_url"))
+    }
+
+    private fun kioskJson() = uk.co.tsasystems.tvhub.kiosk.Kiosk.let { k ->
+        JSONObject().put("enabled", k.enabled).put("page", k.page).put("has_pin", k.hasPin)
     }
 
     private fun hasUsageAccess(): Boolean {

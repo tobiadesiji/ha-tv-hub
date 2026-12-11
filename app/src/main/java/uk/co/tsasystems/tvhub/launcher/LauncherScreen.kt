@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -68,6 +69,7 @@ import androidx.tv.material3.Text
 import androidx.tv.material3.darkColorScheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import uk.co.tsasystems.tvhub.core.AppCatalog
@@ -218,6 +220,32 @@ fun LauncherScreen(
     var ambient by remember { mutableStateOf<ImageBitmap?>(null) }
     val nowPlaying by uk.co.tsasystems.tvhub.media.MediaWatcher.now.collectAsState()
     val roomSummaries by RoomSummaries.summaries.collectAsState()
+    val musicShelves by uk.co.tsasystems.tvhub.music.MusicAssistant.shelves.collectAsState()
+    val musicOn = "music" in config.sections
+    LaunchedEffect(musicOn) {
+        while (musicOn) {
+            withContext(Dispatchers.IO) { uk.co.tsasystems.tvhub.music.MusicAssistant.refresh() }
+            delay(15 * 60_000L)
+        }
+    }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val context = LocalContext.current
+    var pickFor by remember { mutableStateOf<uk.co.tsasystems.tvhub.music.MusicAssistant.Item?>(null) }
+    fun playMusic(item: uk.co.tsasystems.tvhub.music.MusicAssistant.Item, player: String?) {
+        scope.launch {
+            val ma = uk.co.tsasystems.tvhub.music.MusicAssistant
+            val (ok, target) = withContext(Dispatchers.IO) {
+                val t = player ?: ma.defaultTarget()
+                (t != null && ma.play(item, t)) to t
+            }
+            val msg = when {
+                ok -> "Playing ${item.name}"
+                target == null -> "Hold OK to choose a speaker, or add this TV in Music Assistant"
+                else -> "Music Assistant couldn't play that"
+            }
+            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
     val roomAreas = config.rooms.mapNotNull { it.area }
     LaunchedEffect(roomAreas) {
         while (roomAreas.isNotEmpty()) {
@@ -234,6 +262,7 @@ fun LauncherScreen(
         when (it) {
             "favourites" -> pinned.isNotEmpty()
             "rooms" -> config.rooms.isNotEmpty()
+            "music" -> musicShelves.isNotEmpty()
             "tiles" -> config.tiles.isNotEmpty()
             "apps" -> others.isNotEmpty() || hiddenApps.isNotEmpty()
             "dashboards" -> true
@@ -286,6 +315,21 @@ fun LauncherScreen(
                                     room.dashboard != null -> onDashboard(room.dashboard)
                                     room.area != null -> onDashboard("/config/areas/area/${room.area}")
                                 }
+                            }
+                        }
+                    }
+                }
+
+                "music" -> musicShelves.forEachIndexed { si, shelf ->
+                    item {
+                        Section(if (si == 0) "Music · ${shelf.title}" else shelf.title, theme, if (si == 0) "Hold OK to choose a speaker" else null) {
+                            if (si == 0) item {
+                                MusicOpenCard(theme, Modifier.initialFocus("music", 0)) {
+                                    uk.co.tsasystems.tvhub.music.MusicAssistant.openFullScreen(context)
+                                }
+                            }
+                            itemsIndexed(shelf.items) { _, m ->
+                                MusicCard(m, theme, Modifier, onLongClick = { pickFor = m }) { playMusic(m, null) }
                             }
                         }
                     }
@@ -353,6 +397,12 @@ fun LauncherScreen(
         }
         }
 
+        pickFor?.let { item ->
+            SpeakerPicker(item, theme, onDismiss = { pickFor = null }) { player ->
+                pickFor = null
+                playMusic(item, player)
+            }
+        }
         detailTile?.let { tile ->
             val state = states[tile.entity]
             TileDetailDialog(
@@ -538,6 +588,122 @@ private fun NowPlayingCard(np: uk.co.tsasystems.tvhub.media.NowPlaying, theme: H
                 if (np.artist.isNotBlank()) {
                     Text(np.artist, fontSize = 15.sp, color = theme.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+            }
+        }
+    }
+}
+
+/** Opens Music Assistant's own app full screen. */
+@Composable
+private fun MusicOpenCard(theme: HubTheme, modifier: Modifier, onClick: () -> Unit) {
+    Column {
+        Surface(
+            onClick = onClick,
+            modifier = modifier.size(176.dp),
+            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(theme.radius + 2.dp)),
+            colors = ClickableSurfaceDefaults.colors(
+                containerColor = theme.accent.copy(alpha = 0.22f),
+                focusedContainerColor = theme.accent.copy(alpha = 0.42f),
+                contentColor = theme.text,
+                focusedContentColor = theme.text,
+            ),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+            glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(theme.accent.copy(alpha = 0.5f), 18.dp)),
+        ) {
+            Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                HaIcon("mdi:music-box-multiple", 40.sp, theme.accent)
+                Text("Open Music Assistant", fontSize = 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, maxLines = 2)
+            }
+        }
+    }
+}
+
+/** An album, playlist or station: square artwork with its name and artist underneath. */
+@Composable
+private fun MusicCard(
+    item: uk.co.tsasystems.tvhub.music.MusicAssistant.Item,
+    theme: HubTheme,
+    modifier: Modifier,
+    onLongClick: () -> Unit,
+    onClick: () -> Unit,
+) {
+    val art by produceState<ImageBitmap?>(null, item.image) { value = item.image?.let { loadImage(it) } }
+    Column(Modifier.width(176.dp)) {
+        Surface(
+            onClick = onClick,
+            onLongClick = onLongClick,
+            modifier = modifier.size(176.dp),
+            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(theme.radius + 2.dp)),
+            colors = surfaceColors(theme),
+            border = surfaceBorder(theme),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+            glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(theme.accent.copy(alpha = 0.5f), 18.dp)),
+        ) {
+            val img = art
+            if (img != null) {
+                Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            } else {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    HaIcon(
+                        when (item.mediaType) { "playlist" -> "mdi:playlist-music"; "radio" -> "mdi:radio"; else -> "mdi:album" },
+                        48.sp, theme.muted,
+                    )
+                }
+            }
+        }
+        Text(item.name, fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, color = theme.text, modifier = Modifier.padding(top = 10.dp, start = 2.dp))
+        if (item.subtitle.isNotBlank()) {
+            Text(item.subtitle, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = theme.muted, modifier = Modifier.padding(start = 2.dp))
+        }
+    }
+}
+
+/** Choose where to play: this TV or any Music Assistant speaker. */
+@Composable
+private fun SpeakerPicker(
+    item: uk.co.tsasystems.tvhub.music.MusicAssistant.Item,
+    theme: HubTheme,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit,
+) {
+    val players by produceState<List<uk.co.tsasystems.tvhub.music.MusicAssistant.Player>?>(null) {
+        value = withContext(Dispatchers.IO) { uk.co.tsasystems.tvhub.music.MusicAssistant.players() }
+    }
+    val tv = remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { tv.value = withContext(Dispatchers.IO) { uk.co.tsasystems.tvhub.music.MusicAssistant.tvPlayer() } }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.width(520.dp).background(theme.card.copy(alpha = 1f), RoundedCornerShape(20.dp)).padding(24.dp),
+        ) {
+            Text("Play ${item.name} on", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = theme.text, maxLines = 2)
+            Spacer(Modifier.height(14.dp))
+            val list = players
+            if (list == null) {
+                Text("Finding speakers…", color = theme.muted)
+            } else if (list.isEmpty()) {
+                Text("Music Assistant has no players in Home Assistant.", color = theme.muted)
+            } else {
+                val first = remember { FocusRequester() }
+                LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    itemsIndexed(list) { i, p ->
+                        Surface(
+                            onClick = { onPick(p.entityId) },
+                            modifier = Modifier.fillMaxWidth().then(if (i == 0) Modifier.focusRequester(first) else Modifier),
+                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+                            colors = surfaceColors(theme),
+                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
+                        ) {
+                            Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                HaIcon(if (p.entityId == tv.value) "mdi:television" else "mdi:speaker", 22.sp, theme.accent)
+                                Spacer(Modifier.width(14.dp))
+                                Text(if (p.entityId == tv.value) "${p.name} (this TV)" else p.name, fontSize = 17.sp, color = theme.text)
+                            }
+                        }
+                    }
+                }
+                LaunchedEffect(list) { runCatching { first.requestFocus() } }
             }
         }
     }

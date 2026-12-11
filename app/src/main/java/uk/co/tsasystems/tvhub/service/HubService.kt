@@ -24,6 +24,8 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
@@ -135,6 +137,27 @@ class HubService : LifecycleService() {
                         startAdmin()
                     }
                 }
+        }
+
+        // Music Assistant playing to this TV: show the now-playing screen if nothing else is in front.
+        lifecycleScope.launch {
+            uk.co.tsasystems.tvhub.media.UrlPlayer.state.collect { st ->
+                if (st != uk.co.tsasystems.tvhub.media.UrlPlayer.State.PLAYING) return@collect
+                delay(2500)
+                if (uk.co.tsasystems.tvhub.media.UrlPlayer.state.value != uk.co.tsasystems.tvhub.media.UrlPlayer.State.PLAYING) return@collect
+                withContext(Dispatchers.IO) { uk.co.tsasystems.tvhub.music.MusicAssistant.refreshNow() }
+                val fg = DeviceState.foregroundPackage.value
+                if (uk.co.tsasystems.tvhub.music.MusicAssistant.now.value != null && DeviceState.screenOn.value &&
+                    !uk.co.tsasystems.tvhub.kiosk.Kiosk.locked && (fg.isBlank() || fg == packageName)
+                ) {
+                    uk.co.tsasystems.tvhub.music.NowPlayingActivity.open(this@HubService)
+                }
+            }
+        }
+
+        // Kiosk mode: other apps lead back to the dashboard.
+        lifecycleScope.launch {
+            DeviceState.foregroundPackage.collect { uk.co.tsasystems.tvhub.kiosk.Kiosk.onForeground(this@HubService, it) }
         }
 
         // Publish state changes.

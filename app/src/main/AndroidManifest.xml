@@ -77,6 +77,14 @@
             android:screenOrientation="landscape" />
 
         <activity
+            android:name=".music.NowPlayingActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|uiMode"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.TvHub" />
+
+        <activity
             android:name=".screensaver.ScreensaverActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|uiMode"
             android:excludeFromRecents="true"

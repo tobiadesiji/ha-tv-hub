@@ -60,6 +60,18 @@ object HaApi {
         }
     }
 
+    /** Renders a template in Home Assistant. Blocking; returns null on failure. */
+    fun templateBlocking(template: String): String? {
+        if (!Prefs.haConfigured) return null
+        return try {
+            val req = request("/api/template").post(JSONObject().put("template", template).toString().toRequestBody(JSON)).build()
+            http.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.string() else null }
+        } catch (e: Exception) {
+            Log.w(TAG, "template failed: ${e.message}")
+            null
+        }
+    }
+
     /** Every entity's state, or an empty list if Home Assistant can't be reached. */
     suspend fun allStates(): List<EntityState> = withContext(Dispatchers.IO) {
         if (!Prefs.haConfigured) return@withContext emptyList()

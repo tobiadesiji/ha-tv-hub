@@ -278,6 +278,27 @@ The screensaver shows a card with the album art, song and artist of what's playi
 music, such as Music Assistant players. You can pick which speakers to show on the admin page. Music
 doesn't stop the screensaver from starting; video still does.
 
+### Kiosk mode
+
+Kiosk mode keeps the TV on one Home Assistant dashboard: Home, Back and other apps lead back to it.
+To leave, hold Back for 3 seconds (or press Menu) and enter the PIN; the TV is then free for 10
+minutes. Set it up on the admin page's Device tab, or with the **Kiosk mode** switch and **Kiosk page**
+text in Home Assistant. Home Assistant can still open apps, pages and cameras.
+
+Kiosk controls in Home Assistant: **Go to dashboard**, **Bring to front**, **Reload web view**,
+**Restart app**, **Clear cache**, **Dismiss notifications**, **Show Music Assistant**, the **Current
+page** sensor, and a **Screenshot** camera showing what's on the TV.
+
+### Music Assistant
+
+With Music Assistant in Home Assistant, the home screen gets Music rows (recently played albums,
+playlists and radio) and a card that opens Music Assistant full screen. OK plays on the speaker set on
+the admin page, or on this TV; hold OK to pick a speaker.
+
+To use the TV as a Music Assistant player, add its **Media** player in Music Assistant (Settings →
+Providers → Home Assistant MediaPlayers). Music sent to the TV then opens a now-playing screen with the
+artwork, song, progress and controls (when nothing else is on screen).
+
 ### Rooms
 
 Room cards are big photos with the room's name and a live summary (lights on and temperature, from its
