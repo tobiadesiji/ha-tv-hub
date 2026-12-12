@@ -890,6 +890,14 @@ async function initDevice() {
   });
 
   const renderUp = (u) => {
+    if (u.channel === 'play') {
+      const line = $('#up-line');
+      line.textContent = 'Installed version ' + u.current + '. Updates are managed by Google Play.';
+      for (const id of ['up-channel', 'up-auto', 'up-check']) {
+        $('#' + id).closest('.field-row, .checks, .actions').style.display = 'none';
+      }
+      return u;
+    }
     $('#up-channel').value = u.channel;
     $('#up-auto').checked = u.auto;
     let line = `Installed: ${u.current}.`;

@@ -64,7 +64,7 @@ object Prefs {
         sp = context.applicationContext.getSharedPreferences("tvhub", Context.MODE_PRIVATE)
         if (!sp.contains(NODE_ID)) {
             val id = slug(deviceName).ifBlank { "tv" } + "_" + UUID.randomUUID().toString().take(4)
-            sp.edit().putString(NODE_ID, id).apply()
+            sp.edit().putString(NODE_ID, id).putString(HOME_OVERRIDE, "false").apply()
         }
     }
 

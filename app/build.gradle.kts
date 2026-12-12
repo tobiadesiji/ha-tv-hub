@@ -17,6 +17,7 @@ android {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64")
         }
         applicationId = "uk.co.tsasystems.tvhub"
+        buildConfigField("boolean", "PLAY_STORE", "false")
         minSdk = 26
         targetSdk = 35
         versionCode = System.getenv("TVHUB_VERSION_CODE")?.toIntOrNull() ?: 1
@@ -54,6 +55,20 @@ android {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("dev")
+            }
+        }
+        create("play") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            buildConfigField("boolean", "PLAY_STORE", "true")
+        }
+    }
+
+    sourceSets {
+        for (variant in listOf("debug", "release")) {
+            getByName(variant) {
+                java.srcDir("src/direct/java")
+                manifest.srcFile("src/direct/AndroidManifest.xml")
             }
         }
     }

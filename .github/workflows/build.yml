@@ -80,7 +80,19 @@ jobs:
           TVHUB_KEY_PASSWORD: ${{ secrets.TVHUB_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon testReleaseUnitTest assembleRelease
+          ./gradlew --no-daemon testReleaseUnitTest assembleRelease bundlePlay
+          # Guard the actual Play bundle, including the merged permissions from libraries.
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("app/build/outputs/bundle/play/app-play.aab") as bundle:
+              manifest = bundle.read("base/manifest/AndroidManifest.xml")
+              for marker in (b"REQUEST_INSTALL_PACKAGES", b"UPDATE_PACKAGES_WITHOUT_USER_ACTION", b"InstallResultReceiver"):
+                  if marker in manifest:
+                      raise SystemExit("Unexpected Play manifest entry " + marker.decode())
+              for path in bundle.namelist():
+                  if path.endswith(".dex") and b"uk/co/tsasystems/tvhub/update/InstallResultReceiver;" in bundle.read(path):
+                      raise SystemExit("Unexpected GitHub installer in Play bundle")
+          PY
           # Every 64-bit native library must be aligned for 16 KB pages.
           READELF=$(ls "$ANDROID_HOME"/ndk/*/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf | tail -1)
           mkdir -p /tmp/apk && unzip -o -q app/build/outputs/apk/release/app-release.apk 'lib/*' -d /tmp/apk
@@ -108,6 +120,12 @@ jobs:
           path: |
             ha-tv-hub-*.apk
             version.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ha-tv-hub-play
+          path: app/build/outputs/bundle/play/app-play.aab
+          if-no-files-found: error
 
       - name: Publish the Beta build
         if: github.ref == 'refs/heads/main' && env.CHANNEL == 'beta' && github.event_name == 'push'

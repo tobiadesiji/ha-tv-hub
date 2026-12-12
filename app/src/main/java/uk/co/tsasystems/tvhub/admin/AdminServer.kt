@@ -188,6 +188,7 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
             }
             Method.GET to "update" -> json(uk.co.tsasystems.tvhub.update.Updater.toJson())
             Method.POST to "update" -> {
+                if (BuildConfig.PLAY_STORE) throw SecurityException("Updates are managed by Google Play")
                 if (body.has("channel")) Prefs.updateChannel = body.optString("channel")
                 if (body.has("auto")) Prefs.autoUpdate = body.optBoolean("auto")
                 when (body.optString("action")) {

@@ -63,6 +63,20 @@ object Permissions {
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
+    fun requestAccessibility(a: android.app.Activity): Boolean {
+        android.app.AlertDialog.Builder(a)
+            .setTitle("Allow remote controls and overlays?")
+            .setMessage("The optional HA TV Hub accessibility service can read screen content and remote key presses, " +
+                "identify the active app, display overlays and perform actions such as pressing buttons or entering text. " +
+                "App and button events can be sent to your configured home integrations. Authorised remote users can " +
+                "request screenshots and control the TV. Only enable this on a trusted network. " +
+                "You can disable the service at any time in Accessibility settings.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Continue to settings") { _, _ -> start(a, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            .show()
+        return true
+    }
+
     fun accessibilityOn(c: Context): Boolean {
         if (DeviceState.accessibilityActive.value) return true
         val enabled = Settings.Secure.getString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
@@ -84,7 +98,7 @@ object Permissions {
                     "and lets Home Assistant press remote buttons and show the live view.",
                 adb = "adb shell settings put secure enabled_accessibility_services $PKG/$PKG.access.HubAccessibilityService",
                 granted = ::accessibilityOn,
-                request = { a -> start(a, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                request = ::requestAccessibility,
                 important = true,
             ),
         )
@@ -145,7 +159,7 @@ object Permissions {
                 ),
             )
         }
-        add(
+        if (!uk.co.tsasystems.tvhub.BuildConfig.PLAY_STORE) add(
             Item(
                 id = "install",
                 title = "Install apps",

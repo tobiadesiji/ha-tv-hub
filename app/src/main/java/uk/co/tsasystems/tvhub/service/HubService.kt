@@ -228,7 +228,7 @@ class HubService : LifecycleService() {
                 if (uk.co.tsasystems.tvhub.overlay.CameraCatalog.refresh(force = true)) esphome?.refreshEntities()
             }
         }
-        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        if (!uk.co.tsasystems.tvhub.BuildConfig.PLAY_STORE) lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             delay(90_000L)
             while (true) {
                 val st = uk.co.tsasystems.tvhub.update.Updater.check()

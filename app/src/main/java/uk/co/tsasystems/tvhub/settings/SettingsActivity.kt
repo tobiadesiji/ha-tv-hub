@@ -107,7 +107,7 @@ class SettingsActivity : Activity() {
             Toast.makeText(this, "Discovery re-sent", Toast.LENGTH_SHORT).show()
         }
         button("Home app settings") { openSettings(Settings.ACTION_HOME_SETTINGS) }
-        button("Accessibility") { openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) }
+        button("Accessibility") { uk.co.tsasystems.tvhub.setup.Permissions.requestAccessibility(this) }
         column.addView(android.widget.HorizontalScrollView(this).apply { addView(buttons) })
 
         for (f in fields) {
