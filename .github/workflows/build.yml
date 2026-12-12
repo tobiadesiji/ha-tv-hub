@@ -168,3 +168,42 @@ jobs:
             ha-tv-hub-*.apk
             ha-tv-hub-*.apk.sha256
             version.json
+
+  tv-smoke:
+    # Opt in by including [tv-smoke] in the PR description before pushing.
+    if: github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[tv-smoke]')
+    needs: build
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ha-tv-hub-apk
+          path: build-apk
+      - name: Boot a disposable Android emulator and exercise the TV interface
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          mkdir -p tv-results
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          sdkmanager "platform-tools" "emulator" "system-images;android-33;default;x86_64" >/dev/null
+          echo no | avdmanager create avd --force --name hub --package "system-images;android-33;default;x86_64"
+          adb start-server
+          emulator -avd hub -no-boot-anim -no-snapshot -no-window -no-audio -gpu swiftshader -memory 3072 -cores 2 -skin 1280x720 -dpi-device 213 >tv-results/emulator.log 2>&1 &
+          trap 'adb logcat -d -b crash >tv-results/crashes.txt || true; adb emu kill || true' EXIT
+          python3 -m venv /tmp/hub-test
+          /tmp/hub-test/bin/pip install -q aiohttp imageio-ffmpeg
+          timeout 240 bash -c 'adb wait-for-device; until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          /tmp/hub-test/bin/python scripts/tv-smoke.py build-apk/*.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tv-smoke
+          path: tv-results
+          retention-days: 7
