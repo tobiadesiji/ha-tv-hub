@@ -76,7 +76,7 @@ class PairActivity : ComponentActivity() {
         column.addView(line("Connect ${Prefs.deviceName.removeSuffix(" TV Hub")} to Home Assistant", 30f, bold = true, top = 6))
         column.addView(line("1.  Scan the code with your phone (same Wi-Fi as the TV)", 19f, 225, top = 26))
         column.addView(line("2.  Confirm the server on this TV, then sign in on your phone", 19f, 225, top = 10))
-        column.addView(line("3.  Choose ESPHome on your phone. MQTT is optional.", 19f, 225, top = 10))
+        column.addView(line("3.  Finish on your phone. TV remote control is optional.", 19f, 225, top = 10))
         urlText = line("", 16f, 150, top = 26)
         column.addView(urlText)
         status = line(PairingState.status.value, 20f, 255, bold = true, top = 26).apply {

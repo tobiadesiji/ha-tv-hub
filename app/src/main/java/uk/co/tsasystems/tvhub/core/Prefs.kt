@@ -64,7 +64,10 @@ object Prefs {
         sp = context.applicationContext.getSharedPreferences("tvhub", Context.MODE_PRIVATE)
         if (!sp.contains(NODE_ID)) {
             val id = slug(deviceName).ifBlank { "tv" } + "_" + UUID.randomUUID().toString().take(4)
-            sp.edit().putString(NODE_ID, id).putString(HOME_OVERRIDE, "false").apply()
+            sp.edit().putString(NODE_ID, id)
+                .putString(HOME_OVERRIDE, "false")
+                .putString("sendspin_unpaired_access", "false")
+                .apply()
         }
     }
 
@@ -185,7 +188,7 @@ object Prefs {
 
     /**
      * How the TV shows up in Home Assistant: "esphome" (ESPHome integration, no broker),
-     * "mqtt" (MQTT discovery) or "both". Default: ESPHome, plus MQTT if an MQTT login was set.
+     * "mqtt" (MQTT discovery), "both", or "none" (local controls only). Default: ESPHome, plus MQTT if an MQTT login was set.
      */
     var integration: String
         get() = str(INTEGRATION).trim().lowercase().ifBlank { if (mqttUser.isBlank()) "esphome" else "both" }

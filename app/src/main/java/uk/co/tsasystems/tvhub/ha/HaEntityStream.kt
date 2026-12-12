@@ -70,15 +70,17 @@ class HaEntityStream {
     @Synchronized
     private fun open(gen: Int) {
         if (gen != generation || !active) return
-        val wsUrl = Prefs.haUrl.replaceFirst("http", "ws") + "/api/websocket"
+        val (base, token) = synchronized(Prefs) { Prefs.haUrl to Prefs.haToken }
+        if (base.isBlank() || token.isBlank()) return
+        val wsUrl = base.replaceFirst("http", "ws") + "/api/websocket"
         val req = Request.Builder().url(wsUrl).build()
         val ids = watched
-        socket = HaApi.http.newWebSocket(req, object : WebSocketListener() {
+        socket = HaApi.signInClient.newWebSocket(req, object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) {
                 synchronized(this@HaEntityStream) {
                 if (gen != generation) return
                 try {
-                    handle(webSocket, JSONObject(text), ids)
+                    handle(webSocket, JSONObject(text), ids, token)
                 } catch (e: Exception) {
                     Log.w(TAG, "Bad message", e)
                 }
@@ -96,9 +98,9 @@ class HaEntityStream {
         })
     }
 
-    private fun handle(ws: WebSocket, msg: JSONObject, ids: Set<String>) {
+    private fun handle(ws: WebSocket, msg: JSONObject, ids: Set<String>, token: String) {
         when (msg.optString("type")) {
-            "auth_required" -> ws.send(JSONObject().put("type", "auth").put("access_token", Prefs.haToken).toString())
+            "auth_required" -> ws.send(JSONObject().put("type", "auth").put("access_token", token).toString())
             "auth_ok" -> ws.send(
                 JSONObject()
                     .put("id", 1)

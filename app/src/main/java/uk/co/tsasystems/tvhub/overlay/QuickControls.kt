@@ -134,7 +134,8 @@ object QuickControls {
                 val id = tile.entity
                 val btn = button(tile.name ?: id) {
                     val current = stream.states.value[id]
-                    if (current == null || current.state in setOf("unknown", "unavailable")) {
+                    if (current == null || current.state == "unavailable" ||
+                        (current.state == "unknown" && !id.startsWith("scene.") && !id.startsWith("script."))) {
                         status.text = "Waiting for Home Assistant"
                     } else perform(status) { activate(current) }
                 }
@@ -226,7 +227,7 @@ object QuickControls {
             view.visibility = View.GONE
             status.text = "Opening camera…"
             lookup = scope.launch {
-                val url = withContext(Dispatchers.IO) { CameraCatalog.streamUrl(id) }
+                val url = withContext(Dispatchers.IO) { runCatching { CameraCatalog.streamUrl(id) }.getOrNull() }
                 if (url == null) {
                     status.text = "Camera unavailable"
                     return@launch
@@ -243,9 +244,18 @@ object QuickControls {
                     }
                     override fun onRenderedFirstFrame() { status.text = "Live camera" }
                 })
-                player.setMediaItem(MediaItem.fromUri(url))
-                player.prepare()
-                player.play()
+                try {
+                    player.setMediaItem(MediaItem.fromUri(url))
+                    player.prepare()
+                    player.play()
+                } catch (e: RuntimeException) {
+                    view.player = null
+                    player.release()
+                    camera = null
+                    view.visibility = View.GONE
+                    status.text = "Camera format unavailable"
+                    return@launch
+                }
                 view.requestRectangleOnScreen(android.graphics.Rect(0, 0, dp(270), dp(146)))
             }
         }

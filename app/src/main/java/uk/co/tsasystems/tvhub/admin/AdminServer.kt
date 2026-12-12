@@ -15,7 +15,6 @@ import fi.iki.elonen.NanoHTTPD
 import fi.iki.elonen.NanoHTTPD.IHTTPSession
 import fi.iki.elonen.NanoHTTPD.Method
 import fi.iki.elonen.NanoHTTPD.Response
-import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import uk.co.tsasystems.tvhub.BuildConfig
@@ -54,7 +53,7 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
     companion object {
         private const val TAG = "AdminServer"
         private const val COOKIE = "tvhub_admin"
-        private const val SESSION_DAYS = 30
+        private const val SESSION_SECONDS = 8 * 3600
 
         @Volatile
         var current: AdminServer? = null
@@ -218,7 +217,7 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
             }
             Method.GET to "ha/entities" -> json(haEntities())
             Method.GET to "ha/dashboards" -> {
-                val res = uk.co.tsasystems.tvhub.ha.HaAuth.wsAll(Prefs.haToken, listOf(JSONObject().put("type", "lovelace/dashboards/list"))).first() as? JSONArray ?: JSONArray()
+                val res = uk.co.tsasystems.tvhub.ha.HaAuth.wsAll(listOf(JSONObject().put("type", "lovelace/dashboards/list"))).first() as? JSONArray ?: JSONArray()
                 val out = JSONArray().put(JSONObject().put("path", "/lovelace").put("name", "Overview"))
                 for (i in 0 until res.length()) res.optJSONObject(i)?.let { d ->
                     out.put(JSONObject().put("path", "/" + d.optString("url_path")).put("name", d.optString("title")))
@@ -270,7 +269,7 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
                 json(kioskJson())
             }
             Method.GET to "ha/areas" -> {
-                val res = uk.co.tsasystems.tvhub.ha.HaAuth.wsAll(Prefs.haToken, listOf(JSONObject().put("type", "config/area_registry/list"))).first() as? JSONArray ?: JSONArray()
+                val res = uk.co.tsasystems.tvhub.ha.HaAuth.wsAll(listOf(JSONObject().put("type", "config/area_registry/list"))).first() as? JSONArray ?: JSONArray()
                 val out = JSONArray()
                 for (i in 0 until res.length()) res.optJSONObject(i)?.let { a -> out.put(JSONObject().put("area_id", a.optString("area_id")).put("name", a.optString("name"))) }
                 json(out)
@@ -359,7 +358,7 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
                 issueSession(user.name)
             }
             return redirectPage("/", "Signed in").apply {
-                addHeader("Set-Cookie", "$COOKIE=$cookie; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}")
+                addHeader("Set-Cookie", "$COOKIE=$cookie; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_SECONDS}")
             }
         } finally {
             HaAuth.revoke(session.refreshToken, p.server)
@@ -387,7 +386,7 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
     }
 
     private fun issueSession(user: String): String {
-        val exp = System.currentTimeMillis() / 1000 + SESSION_DAYS * 86400L
+        val exp = System.currentTimeMillis() / 1000 + SESSION_SECONDS
         val payload = b64(JSONObject().put("u", user).put("exp", exp).toString().toByteArray())
         return "$payload.${sign(payload)}"
     }
@@ -398,7 +397,7 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
         if (parts.size != 2) return null
         if (!java.security.MessageDigest.isEqual(sign(parts[0]).toByteArray(), parts[1].toByteArray())) return null
         val o = runCatching { JSONObject(String(Base64.decode(parts[0], Base64.URL_SAFE or Base64.NO_WRAP))) }.getOrNull() ?: return null
-        if (o.optLong("exp") < System.currentTimeMillis() / 1000) return null
+        if (o.optLong("exp") - System.currentTimeMillis() / 1000 !in 1L..SESSION_SECONDS.toLong()) return null
         return o.optString("u").ifBlank { "admin" }
     }
 
@@ -552,7 +551,7 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
 
     private fun haEntities(): JSONArray {
         require(Prefs.haConfigured) { "This TV isn't signed in to Home Assistant" }
-        val req = Request.Builder().url("${Prefs.haUrl}/api/states").header("Authorization", "Bearer ${Prefs.haToken}").build()
+        val req = HaApi.resource("/api/states").build()
         val states = HaApi.http.newCall(req).execute().use { r ->
             require(r.isSuccessful) { "Home Assistant answered ${r.code}" }
             JSONArray(r.body?.string() ?: "[]")

@@ -26,16 +26,20 @@ object HaWebView {
         return if (u.port == -1) "$scheme://$host" else "$scheme://$host:${u.port}"
     }
 
+    fun clearSignIn(server: String) {
+        val previous = origin(server) ?: return
+        android.webkit.WebStorage.getInstance().deleteOrigin(previous)
+    }
+
     /** JS that stores the HA token for the frontend, only on the HA origin. */
-    private fun tokenScript(): String? {
-        if (!Prefs.haConfigured) return null
-        val origin = origin(Prefs.haUrl) ?: return null
+    private fun tokenScript(server: String, token: String, origin: String?): String? {
+        if (origin == null || token.isBlank()) return null
         val tokens = JSONObject()
-            .put("hassUrl", Prefs.haUrl)
+            .put("hassUrl", server)
             .put("clientId", "$origin/")
             .put("expires", 4_102_444_800_000L)
             .put("refresh_token", "")
-            .put("access_token", Prefs.haToken)
+            .put("access_token", token)
             .put("expires_in", 1800)
             .put("token_type", "Bearer")
         return """
@@ -45,7 +49,7 @@ object HaWebView {
                 var wanted = ${JSONObject.quote(tokens.toString())};
                 var cur = localStorage.getItem('hassTokens');
                 var parsed = cur ? JSON.parse(cur) : null;
-                if (!parsed || parsed.access_token !== ${JSONObject.quote(Prefs.haToken)}) {
+                if (!parsed || parsed.access_token !== ${JSONObject.quote(token)}) {
                   localStorage.setItem('hassTokens', wanted);
                 }
               } catch (e) {}
@@ -109,10 +113,12 @@ object HaWebView {
         wv.isFocusable = true
         wv.isFocusableInTouchMode = true
 
-        val script = tokenScript()
+        val (server, token) = synchronized(Prefs) { Prefs.haUrl to Prefs.haToken }
+        val trustedOrigin = origin(server)
+        val script = tokenScript(server, token, trustedOrigin)
         val docStart = script != null && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
         if (docStart) {
-            WebViewCompat.addDocumentStartJavaScript(wv, script!!, setOf("*"))
+            WebViewCompat.addDocumentStartJavaScript(wv, script!!, setOf(trustedOrigin!!))
         }
 
         val kiosk = kioskScript()
@@ -135,11 +141,11 @@ object HaWebView {
             override fun onPageFinished(view: WebView, url: String) {
                 // Older WebViews without document-start scripts: if HA sent us to its login page,
                 // store the token and go back to where we were heading.
-                if (!docStart && script != null && url.contains("/auth/authorize") && !retriedAuth) {
+                if (!docStart && script != null && origin(url) == trustedOrigin && url.contains("/auth/authorize") && !retriedAuth) {
                     retriedAuth = true
                     val redirect = Uri.parse(url).getQueryParameter("redirect_uri")
                     view.evaluateJavascript(script) {
-                        view.loadUrl(redirect?.let { extractTarget(it) } ?: Prefs.haUrl)
+                        view.loadUrl(redirect?.takeIf { origin(it) == trustedOrigin }?.let { extractTarget(it) } ?: server)
                     }
                     return
                 }

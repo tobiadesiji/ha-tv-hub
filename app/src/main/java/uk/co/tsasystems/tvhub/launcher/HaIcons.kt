@@ -75,9 +75,7 @@ object HaIcons {
         val at = Prefs.getRaw(CACHE_AT).toLongOrNull() ?: 0L
         if (!force && rules != null && System.currentTimeMillis() - at < 24 * 3600_000L) return
         try {
-            val res = HaAuth.wsAll(
-                Prefs.haToken,
-                listOf(JSONObject().put("type", "frontend/get_icons").put("category", "entity_component")),
+            val res = HaAuth.wsAll(listOf(JSONObject().put("type", "frontend/get_icons").put("category", "entity_component")),
             ).first() as? JSONObject
             val resources = res?.optJSONObject("resources") ?: return
             rules = resources

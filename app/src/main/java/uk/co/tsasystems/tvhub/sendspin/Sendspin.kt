@@ -91,6 +91,9 @@ object Sendspin : SendspinSession.Host {
     private var discovery: NsdManager.DiscoveryListener? = null
     private val discovered = java.util.concurrent.ConcurrentHashMap<String, String>()
     @Volatile private var running = false
+    @Volatile private var generation = 0L
+    @Volatile private var connecting: SendspinSession? = null
+    private fun active(id: Long) = running && id == generation
     @Volatile private var guessedUrl: String? = null
     @Volatile private var current: SendspinSession? = null
     private var audio: AudioOut? = null
@@ -167,49 +170,63 @@ object Sendspin : SendspinSession.Host {
 
     // ------------------------------------------------------------------ lifecycle
 
-    fun start(context: Context) {
+    @Synchronized fun start(context: Context) {
         app = context.applicationContext
-        if (server != null) return
+        if (running) return
         publish { it.copy(enabled = enabled, volume = volume, muted = muted) }
         if (!enabled) return
+        val id = ++generation
+        running = true
         // The TV finds Music Assistant (its _sendspin-server._tcp advertisement) and connects to it,
         // as Music Assistant can't always see players advertised from Android. A server that's
         // given this TV's address by hand can still connect in on PORT.
         try {
             server = WsServer(PORT, PATH, { ws ->
-                SendspinSession(ws, this).start()
+                if (active(id)) SendspinSession(ws, this, id).start() else ws.close()
             }, { log(it) }).also { it.start() }
         } catch (e: Exception) {
             Log.w(TAG, "Couldn't listen on $PORT: ${e.message}")
             server = null
         }
-        running = true
-        startDiscovery()
-        Thread({ connectLoop() }, "sendspin-connect").apply { isDaemon = true }.start()
-        publish { it.copy(listening = true) }
+        startDiscovery(id)
+        Thread({ connectLoop(id) }, "sendspin-connect").apply { isDaemon = true }.start()
+        publish { it.copy(listening = server != null) }
         log("Started as $name ($clientId)")
     }
 
     /** Keeps a connection to Music Assistant: the chosen, found, last or guessed address. */
-    private fun connectLoop() {
+    private fun connectLoop(id: Long) {
         var backoff = 2_000L
         var attempt = 0
-        while (running) {
+        while (active(id)) {
             if (current != null) { Thread.sleep(2_000); continue }
             val candidates = listOfNotNull(
                 Prefs.getRaw(KEY_SERVER).trim().takeIf { it.startsWith("ws") },
             ) + discovered.values.sorted() + listOfNotNull(Prefs.getRaw(KEY_LAST_SERVER).takeIf { it.startsWith("ws") }, guessedUrl)
             val list = candidates.distinct()
             if (list.isEmpty()) {
-                if (guessedUrl == null) guessedUrl = guessServerUrl()
+                if (guessedUrl == null) guessServerUrl()?.let { if (active(id)) guessedUrl = it }
                 Thread.sleep(3_000)
                 continue
             }
             val url = list[attempt % list.size]
             log("Connecting to Music Assistant at $url")
-            val session = SendspinSession(OkSocket(url), this)
+            val session = try {
+                SendspinSession(OkSocket(url), this, id)
+            } catch (e: Exception) {
+                log("Could not connect to the Sendspin server")
+                attempt++
+                Thread.sleep(backoff)
+                backoff = minOf(backoff * 2, 30_000L)
+                continue
+            }
+            synchronized(this) {
+                if (!active(id)) { session.close(); return }
+                connecting = session
+            }
             session.runBlocking()
-            if (!running) break
+            synchronized(this) { if (connecting === session) connecting = null }
+            if (!active(id)) break
             if (session.admitted) {
                 Prefs.setInternal(KEY_LAST_SERVER, url)
                 backoff = 2_000L
@@ -228,11 +245,12 @@ object Sendspin : SendspinSession.Host {
         Regex("^https?://([^/:]+)").find(pic)?.groupValues?.get(1)?.let { "ws://$it:8927$PATH" }
     }.getOrNull()
 
-    private fun startDiscovery() {
+    private fun startDiscovery(id: Long) {
         val manager = app.getSystemService(NsdManager::class.java) ?: return
         val resolving = java.util.concurrent.atomic.AtomicBoolean(false)
         val pending = java.util.concurrent.ConcurrentLinkedQueue<NsdServiceInfo>()
         fun resolveNext() {
+            if (!active(id)) return
             if (!resolving.compareAndSet(false, true)) return
             val info = pending.poll() ?: run { resolving.set(false); return }
             @Suppress("DEPRECATION")
@@ -245,7 +263,7 @@ object Sendspin : SendspinSession.Host {
                     @Suppress("DEPRECATION")
                     val host = serviceInfo.host?.hostAddress
                     val path = serviceInfo.attributes["path"]?.let { String(it) }?.takeIf { it.startsWith("/") } ?: PATH
-                    if (host != null) {
+                    if (active(id) && host != null) {
                         val h = if (host.contains(':')) "[$host]" else host
                         discovered[serviceInfo.serviceName] = "ws://$h:${serviceInfo.port}$path"
                         log("Found Music Assistant at ${discovered[serviceInfo.serviceName]}")
@@ -260,10 +278,11 @@ object Sendspin : SendspinSession.Host {
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) = log("Discovery failed: $errorCode")
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
+                if (!active(id)) return
                 pending.add(serviceInfo); resolveNext()
             }
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {
-                discovered.remove(serviceInfo.serviceName)
+                if (active(id)) discovered.remove(serviceInfo.serviceName)
             }
         }
         discovery = l
@@ -271,8 +290,12 @@ object Sendspin : SendspinSession.Host {
             .onFailure { log("Discovery couldn't start: ${it.message}") }
     }
 
-    fun stop() {
+    @Synchronized fun stop() {
         running = false
+        generation++
+        connecting?.takeIf { it !== current }?.close()
+        connecting = null
+        guessedUrl = null
         current?.close("shutdown")
         current = null
         server?.stop()
@@ -284,7 +307,7 @@ object Sendspin : SendspinSession.Host {
         publish { State(enabled = enabled, volume = volume, muted = muted) }
     }
 
-    fun restart(context: Context) {
+    @Synchronized fun restart(context: Context) {
         stop()
         start(context)
     }
@@ -343,6 +366,7 @@ object Sendspin : SendspinSession.Host {
 
     override fun admit(session: SendspinSession, activities: Set<String>): Boolean {
         synchronized(this) {
+            if (!active(session.generation)) return false
             val cur = current
             if (cur != null && cur !== session) {
                 // One server at a time: a reconnect from the same server, or one with a higher
@@ -366,9 +390,13 @@ object Sendspin : SendspinSession.Host {
     }
 
     override fun onClosed(session: SendspinSession) {
-        synchronized(this) { if (current !== session) return; current = null }
-        stopAudio()
+        synchronized(this) {
+            if (current !== session) return
+            current = null
+            stopAudio()
+        }
         main.post {
+            if (!active(session.generation) || current != null) return@post
             _art.value = null
             publish { it.copy(connected = false, playing = false, streaming = false, now = Now(), paired = false) }
             updateMediaSession()

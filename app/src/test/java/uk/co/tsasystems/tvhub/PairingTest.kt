@@ -6,6 +6,26 @@ import uk.co.tsasystems.tvhub.ha.HaOrigin
 import uk.co.tsasystems.tvhub.setup.PairAttempt
 
 class PairingTest {
+    @Test fun redirectedImageLosesCredentialsAndLoginDoesNotFollow() {
+        okhttp3.mockwebserver.MockWebServer().use { first ->
+            okhttp3.mockwebserver.MockWebServer().use { second ->
+                val destination = second.url("/picture")
+                val redirect = okhttp3.mockwebserver.MockResponse().setResponseCode(302)
+                    .addHeader("Location", destination.toString())
+                first.enqueue(redirect)
+                first.enqueue(redirect)
+                second.enqueue(okhttp3.mockwebserver.MockResponse().setBody("image"))
+                val request = HaOrigin.resource("/picture", first.url("/").toString(), "test").build()
+                val api = uk.co.tsasystems.tvhub.ha.HaApi
+                api.http.newCall(request).execute().use { assertEquals(200, it.code) }
+                assertEquals("Bearer test", first.takeRequest().getHeader("Authorization"))
+                assertNull(second.takeRequest().getHeader("Authorization"))
+                api.signInClient.newCall(request).execute().use { assertEquals(302, it.code) }
+                assertEquals(1, second.requestCount)
+            }
+        }
+    }
+
     @Test fun resourcesOnlyAuthenticateTheConfiguredOrigin() {
         fun auth(url: String, base: String = "https://hub.local") =
             HaOrigin.resource(url, base, "test").build().header("Authorization")

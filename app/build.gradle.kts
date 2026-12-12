@@ -135,4 +135,5 @@ dependencies {
     implementation("com.google.ai.edge.litert:litert:1.4.1")
     implementation("org.bouncycastle:bcprov-jdk18on:1.79")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 }

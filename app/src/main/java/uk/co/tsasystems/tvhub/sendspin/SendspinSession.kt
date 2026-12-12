@@ -14,6 +14,7 @@ import kotlin.concurrent.thread
 class SendspinSession(
     private val ws: SpSocket,
     private val host: Host,
+    internal val generation: Long = 0,
 ) {
     /** A PSK the client holds, with what it's for. */
     class Psk(val psk: ByteArray, val category: String, val serverId: String? = null)

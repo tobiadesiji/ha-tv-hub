@@ -63,6 +63,13 @@ class PairServer(port: Int, private val selfBase: String, private val code: Stri
             "/start" -> start(p)
             "/callback" -> callback(p)
             "/mqtt" -> { require(s.method == Method.POST && Prefs.haConfigured); mqtt(p) }
+            "/local" -> {
+                require(s.method == Method.POST && Prefs.haConfigured)
+                Prefs.integration = "none"
+                PairingState.status.value = "Connected · Choose your room on the TV"
+                PairingState.done.value = true
+                page("Connected", "<p>Return to the TV to choose your room. You can enable remote control later in the admin page.</p>")
+            }
             "/esphome" -> { require(s.method == Method.POST && Prefs.haConfigured); esphome() }
             else -> NanoHTTPD.newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "Not found")
         }
@@ -120,7 +127,13 @@ class PairServer(port: Int, private val selfBase: String, private val code: Stri
             PairingState.status.value = "Creating this TV's access token…"
             val login = attempt.claim(p["state"].orEmpty())
             val token = createToken(authCode, login.server)
-            attempt.finish(login) { Prefs.pair(login.server, token) }
+            attempt.finish(login) {
+                val oldServer = Prefs.haUrl
+                Prefs.pair(login.server, token)
+                if (oldServer.isNotBlank()) android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    runCatching { uk.co.tsasystems.tvhub.web.HaWebView.clearSignIn(oldServer) }
+                }
+            }
             PairingState.status.value = "Signed in to Home Assistant ✓  Finish on your phone"
         }
         require(Prefs.haConfigured)
@@ -128,7 +141,12 @@ class PairServer(port: Int, private val selfBase: String, private val code: Stri
             return page(
                 "Signed in ✓",
                 """
-                <p>Last step: how should the TV appear in Home Assistant?</p>
+                <p>You can already control your home from the TV.</p>
+                <form method="post" action="/local">
+                  <input type="hidden" name="code" value="$code">
+                  <button type="submit">Finish without remote control</button>
+                </form>
+                <p>Optional · Add TV controls and voice to Home Assistant</p>
                 <form method="post" action="/esphome">
                   <input type="hidden" name="code" value="$code">
                   <button type="submit">Use the ESPHome integration (recommended)</button>
@@ -173,7 +191,7 @@ class PairServer(port: Int, private val selfBase: String, private val code: Stri
     }
 
     private fun mqtt(p: Map<String, String>): Response {
-        if (Prefs.integration == "esphome") Prefs.integration = "mqtt"
+        if (Prefs.integration != "both") Prefs.integration = "mqtt"
         Prefs.setRaw(Prefs.MQTT_HOST, p["mqtt_host"] ?: "")
         Prefs.setRaw(Prefs.MQTT_PORT, (p["mqtt_port"] ?: "").ifBlank { "1883" })
         Prefs.setRaw(Prefs.MQTT_USER, p["mqtt_user"] ?: "")

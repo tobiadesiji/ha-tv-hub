@@ -46,8 +46,8 @@ class SettingsActivity : Activity() {
         Field(Prefs.SCREENSAVER_MODE, "Screensaver mode (clock/url/dashboard)", "clock"),
         Field(Prefs.SCREENSAVER_URL, "Screensaver URL or dashboard path", "https://... or /lovelace/xmas"),
         Field(Prefs.WEATHER_ENTITY, "Weather entity", "weather.home"),
-        Field(Prefs.HOME_OVERRIDE, "Catch the Home button (true/false)", "true"),
-        Field(Prefs.INTEGRATION, "Home Assistant link (esphome / mqtt / both)", "esphome"),
+        Field(Prefs.HOME_OVERRIDE, "Catch the Home button (true/false)", "false"),
+        Field(Prefs.INTEGRATION, "Home Assistant link (esphome / mqtt / both / none)", "esphome"),
         Field(Prefs.ADMIN_PORT, "Admin page port (0 = off)", "8124"),
     )
 
