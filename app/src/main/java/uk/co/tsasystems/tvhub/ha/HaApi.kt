@@ -28,6 +28,10 @@ object HaApi {
         .pingInterval(30, TimeUnit.SECONDS)
         .build()
 
+    fun resource(target: String): Request.Builder = synchronized(Prefs) {
+        HaOrigin.resource(target, Prefs.haUrl, Prefs.haToken)
+    }
+
     private fun request(path: String) = Request.Builder()
         .url(Prefs.haUrl + path)
         .header("Authorization", "Bearer ${Prefs.haToken}")
@@ -108,10 +112,7 @@ object HaApi {
     /** Fetches a URL from the HA host (used for launcher config). */
     suspend fun fetchText(url: String): String? = withContext(Dispatchers.IO) {
         try {
-            val builder = Request.Builder().url(url)
-            if (url.startsWith(Prefs.haUrl) && Prefs.haToken.isNotBlank()) {
-                builder.header("Authorization", "Bearer ${Prefs.haToken}")
-            }
+            val builder = resource(url)
             http.newCall(builder.build()).execute().use { if (it.isSuccessful) it.body?.string() else null }
         } catch (e: Exception) {
             Log.w(TAG, "fetch $url failed", e)

@@ -497,11 +497,7 @@ private fun Snowfall() {
 /** Loads an image from a URL; HA paths (starting with /) are fetched with the TV's token. */
 internal suspend fun loadImage(url: String): ImageBitmap? = withContext(Dispatchers.IO) {
     runCatching {
-        val full = if (url.startsWith("/")) Prefs.haUrl + url else url
-        val req = Request.Builder().url(full)
-        if (url.startsWith("/") || (Prefs.haUrl.isNotBlank() && full.startsWith(Prefs.haUrl))) {
-            req.header("Authorization", "Bearer ${Prefs.haToken}")
-        }
+        val req = HaApi.resource(url)
         HaApi.http.newCall(req.build()).execute().use { r ->
             if (!r.isSuccessful) return@use null
             r.body?.byteStream()?.use { BitmapFactory.decodeStream(it) }?.asImageBitmap()

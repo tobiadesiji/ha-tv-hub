@@ -200,6 +200,10 @@ class EspHomeServer(private val context: Context) {
                 Log.i(TAG, "Listening on $PORT as $deviceName")
                 while (!ss.isClosed) {
                     val s = ss.accept()
+                    if (clients.size >= 8) {
+                        s.close()
+                        continue
+                    }
                     s.tcpNoDelay = true
                     s.soTimeout = 120_000
                     Client(s).also { clients += it }.start()
@@ -430,10 +434,13 @@ class EspHomeServer(private val context: Context) {
                     output.flush()
                     return
                 }
+                // Discovery can run before key setup, but control requires a paired session.
+                provisioning = true
                 var preamble = first
                 while (!socket.isClosed) {
                     if (preamble != 0) break
                     val len = readVarint()
+                    require(len in 0..65535) { "Invalid ESPHome frame size" }
                     val type = readVarint()
                     val payload = ByteArray(len)
                     var read = 0
@@ -470,9 +477,11 @@ class EspHomeServer(private val context: Context) {
 
         // Writes go through one background thread: callers include the main thread (voice, buttons),
         // where Android forbids network I/O, and frames must stay in order.
-        private val writer = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
-            Thread(r, "esphome-writer").apply { isDaemon = true }
-        }
+        private val writer = java.util.concurrent.ThreadPoolExecutor(
+            1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+            java.util.concurrent.ArrayBlockingQueue<Runnable>(512),
+            java.util.concurrent.ThreadFactory { r -> Thread(r, "esphome-writer").apply { isDaemon = true } },
+        )
 
         fun close() {
             runCatching { socket.close() }
@@ -504,7 +513,7 @@ class EspHomeServer(private val context: Context) {
                     }
                 }
             } catch (e: java.util.concurrent.RejectedExecutionException) {
-                // connection already closed
+                close() // disconnected or too slow to keep up
             }
         }
 

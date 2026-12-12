@@ -35,8 +35,6 @@ class SettingsActivity : Activity() {
 
     private val fields = listOf(
         Field(Prefs.DEVICE_NAME, "TV name", "Living Room TV"),
-        Field(Prefs.HA_URL, "Home Assistant URL", "http://192.168.1.128:8123"),
-        Field(Prefs.HA_TOKEN, "Long-lived access token", "From your HA profile > Security", secret = true),
         Field(Prefs.MQTT_HOST, "MQTT broker host", "Blank = same host as Home Assistant"),
         Field(Prefs.MQTT_PORT, "MQTT port", "1883"),
         Field(Prefs.MQTT_USER, "MQTT username", ""),
@@ -88,6 +86,7 @@ class SettingsActivity : Activity() {
         })
         button("Save") { save() }
         button("Pair with phone") { PairActivity.open(this) }
+        button("Run setup") { uk.co.tsasystems.tvhub.setup.SetupActivity.open(this) }
         button("Test pop-up") {
             CommandRouter.run(this, JSONObject()
                 .put("action", "notify")
@@ -101,7 +100,7 @@ class SettingsActivity : Activity() {
         }
         button("Home app settings") { openSettings(Settings.ACTION_HOME_SETTINGS) }
         button("Accessibility") { openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) }
-        column.addView(buttons)
+        column.addView(android.widget.HorizontalScrollView(this).apply { addView(buttons) })
 
         for (f in fields) {
             column.addView(TextView(this).apply {

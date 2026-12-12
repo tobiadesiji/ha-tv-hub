@@ -35,30 +35,35 @@ class PairServer(port: Int, private val selfBase: String, private val code: Stri
         private const val TAG = "PairServer"
     }
 
+    val attempt = PairAttempt()
+    val confirmation = MutableStateFlow<PairAttempt.Login?>(null)
+    private val expiresAt = android.os.SystemClock.elapsedRealtime() + 600_000L
     private val clientId get() = "$selfBase/"
     private val redirectUri get() = "$selfBase/callback"
 
     override fun serve(session: IHTTPSession): Response = try {
         route(session)
     } catch (e: Exception) {
-        Log.w(TAG, "Request failed", e)
-        page("Something went wrong", "<p>${esc(e.message ?: e.javaClass.simpleName)}</p><p><a href=\"/?code=$code\">Start again</a></p>")
+        Log.w(TAG, "Pairing failed: "+e.javaClass.simpleName)
+        page("Could not finish pairing", "<p>Check the address and confirm on the TV. Scan the code again to retry.</p>")
     }
 
     private fun route(s: IHTTPSession): Response {
+        if (android.os.SystemClock.elapsedRealtime() >= expiresAt || PairingState.done.value)
+            return page("Code expired", "<p>Reopen pairing on the TV.</p>")
         if (s.method == Method.POST) s.parseBody(HashMap())
         val p = s.parameters.mapValues { it.value.firstOrNull() ?: "" }
-        // HA sends the phone back to /callback with its own sign-in code in `code` and ours in `state`.
-        val given = if (s.uri == "/callback") p["state"] else p["code"]
-        if (given != code) {
+        if (s.uri == "/callback" && p["skip"] != "1") return callback(p)
+        if (s.uri == "/waiting") return waiting(p["state"].orEmpty())
+        if ((if (s.uri == "/callback") p["state"] else p["code"]) != code) {
             return NanoHTTPD.newFixedLengthResponse(Response.Status.FORBIDDEN, "text/plain", "Scan the QR code on the TV again.")
         }
         return when (s.uri) {
             "/" -> home()
             "/start" -> start(p)
             "/callback" -> callback(p)
-            "/mqtt" -> mqtt(p)
-            "/esphome" -> esphome()
+            "/mqtt" -> { require(s.method == Method.POST && Prefs.haConfigured); mqtt(p) }
+            "/esphome" -> { require(s.method == Method.POST && Prefs.haConfigured); esphome() }
             else -> NanoHTTPD.newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "Not found")
         }
     }
@@ -85,10 +90,17 @@ class PairServer(port: Int, private val selfBase: String, private val code: Stri
     }
 
     private fun start(p: Map<String, String>): Response {
-        val url = (p["ha_url"] ?: "").trim().trimEnd('/')
-        require(url.startsWith("http://") || url.startsWith("https://")) { "The address must start with http:// or https://" }
-        Prefs.haUrl = url
-        val authorize = HaAuth.authorizeUrl(url, clientId, redirectUri, code)
+        val login = attempt.begin(uk.co.tsasystems.tvhub.ha.HaOrigin.server(p["ha_url"].orEmpty()))
+        confirmation.value = login
+        return waiting(login.state)
+    }
+
+    private fun waiting(state: String): Response {
+        val login = attempt.poll(state) ?: return page(
+            "Confirm on the TV",
+            """<meta http-equiv="refresh" content="2;url=/waiting?state=$state"><p>Check the Home Assistant address on the TV and choose Connect.</p>""",
+        )
+        val authorize = HaAuth.authorizeUrl(login.server, clientId, redirectUri, login.state)
         PairingState.status.value = "Signing in on your phone…"
         // A plain page that sends the browser on with a GET. (A 307 redirect after a form POST makes the
         // browser POST to HA's sign-in page, which answers 405.)
@@ -106,10 +118,12 @@ class PairServer(port: Int, private val selfBase: String, private val code: Stri
             val authCode = p["code"] ?: ""
             require(authCode.isNotBlank()) { "Home Assistant didn't send a sign-in code. Try again." }
             PairingState.status.value = "Creating this TV's access token…"
-            val token = createToken(authCode)
-            Prefs.haToken = token
+            val login = attempt.claim(p["state"].orEmpty())
+            val token = createToken(authCode, login.server)
+            attempt.finish(login) { Prefs.pair(login.server, token) }
             PairingState.status.value = "Signed in to Home Assistant ✓  Finish on your phone"
         }
+        require(Prefs.haConfigured)
         if (p["skip"] != "1" || p["mqtt"] != "1") {
             return page(
                 "Signed in ✓",
@@ -187,19 +201,18 @@ class PairServer(port: Int, private val selfBase: String, private val code: Stri
     // ------------------------------------------------------------------ HA auth
 
     /** Swaps the sign-in code for a session, creates a long-lived token, then ends the session. */
-    private fun createToken(authCode: String): String {
-        val session = HaAuth.exchange(authCode, clientId)
+    private fun createToken(authCode: String, server: String): String {
+        val session = HaAuth.exchange(authCode, clientId, server)
         try {
             val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.UK).format(Date())
-            return HaAuth.createLongLivedToken(session.accessToken, "HA TV Hub · ${Prefs.deviceName} · $stamp")
+            return HaAuth.createLongLivedToken(session.accessToken, "HA TV Hub · ${Prefs.deviceName} · $stamp", server)
         } finally {
-            HaAuth.revoke(session.refreshToken)
+            HaAuth.revoke(session.refreshToken, server)
         }
     }
 
     // ------------------------------------------------------------------ helpers
 
-    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
     private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
@@ -222,5 +235,8 @@ class PairServer(port: Int, private val selfBase: String, private val code: Stri
         </style></head>
         <body><main><div class="brand">HA TV Hub</div><h1>$title</h1>$body</main></body></html>
         """.trimIndent(),
-    )
+    ).apply {
+        addHeader("Cache-Control", "no-store")
+        addHeader("Referrer-Policy", "no-referrer")
+    }
 }

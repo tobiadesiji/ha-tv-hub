@@ -404,12 +404,8 @@ class ScreensaverContent(private val context: Context) {
     /** Downloads an image (HA paths with the TV's token), scaled down to about screen size. */
     private suspend fun loadBitmap(url: String): Bitmap? = withContext(Dispatchers.IO) {
         runCatching {
-            val full = if (url.startsWith("/")) Prefs.haUrl + url else url
-            val sep = if (full.contains('?')) '&' else '?'
-            val req = Request.Builder().url(if (cfg.mode == "image") "$full${sep}_t=${System.currentTimeMillis()}" else full)
-            if (url.startsWith("/") || (Prefs.haUrl.isNotBlank() && full.startsWith(Prefs.haUrl))) {
-                req.header("Authorization", "Bearer ${Prefs.haToken}")
-            }
+            val sep = if (url.contains('?')) '&' else '?'
+            val req = HaApi.resource(if (cfg.mode == "image") "$url${sep}_t=${System.currentTimeMillis()}" else url)
             val bytes = HaApi.http.newCall(req.build()).execute().use { r -> if (r.isSuccessful) r.body?.bytes() else null }
                 ?: return@runCatching null
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

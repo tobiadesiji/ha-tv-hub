@@ -75,6 +75,21 @@ object Prefs {
         _changes.tryEmit(key)
     }
 
+    /** Rotate web sessions and persist both halves of a phone pairing in one edit. */
+    @Synchronized
+    fun pair(server: String, token: String) {
+        require(token.isNotBlank())
+        val editor = sp.edit().putString(HA_URL, server).putString(HA_TOKEN, token)
+            .remove("admin_secret")
+        if (haUrl.isNotBlank() && haUrl != server) {
+            // A broker inferred from the old server must not inherit its credentials.
+            if (str(MQTT_HOST).isBlank()) editor.remove(MQTT_USER).remove(MQTT_PASS)
+        }
+        editor.apply()
+        _changes.tryEmit(HA_URL)
+        _changes.tryEmit(HA_TOKEN)
+    }
+
     var haUrl: String
         get() = str(HA_URL).trim().trimEnd('/')
         set(v) = put(HA_URL, v.trim().trimEnd('/'))

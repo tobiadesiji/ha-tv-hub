@@ -48,7 +48,7 @@ object Updater {
         val progress: Int = 0,
         val error: String = "",
     ) {
-        val available: Boolean get() = (latest?.versionCode ?: 0) > BuildConfig.VERSION_CODE
+        val available: Boolean get() = latest != null && latest.channel == Prefs.updateChannel && latest.versionCode > BuildConfig.VERSION_CODE
         val busy: Boolean get() = checking || downloading
     }
 
@@ -110,7 +110,7 @@ object Updater {
             _state.value
         } catch (e: Exception) {
             Log.w(TAG, "Update check failed: ${e.message}")
-            update { it.copy(checking = false, error = e.message ?: "Update check failed", lastChecked = System.currentTimeMillis()) }
+            update { it.copy(checking = false, latest = null, error = e.message ?: "Update check failed", lastChecked = System.currentTimeMillis()) }
             _state.value
         }
     }
@@ -131,7 +131,7 @@ object Updater {
                 val file = File(app.cacheDir, "update.apk")
                 download(remote.apkUrl, file)
                 val sha = sha256(file)
-                if (remote.sha256.isNotBlank() && sha != remote.sha256) error("The download is damaged (checksum mismatch)")
+                if (sha != remote.sha256) error("The download is damaged (checksum mismatch)")
                 verifySignature(file)
                 installApk(file)
             } catch (e: Exception) {
