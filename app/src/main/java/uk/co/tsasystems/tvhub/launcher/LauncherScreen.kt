@@ -970,7 +970,7 @@ private fun AppCard(
                 }
             }
         }
-        Text(
+        if (art?.second == true) Text(
             app.label,
             fontSize = 13.sp,
             color = theme.muted,

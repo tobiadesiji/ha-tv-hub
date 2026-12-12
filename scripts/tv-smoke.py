@@ -31,13 +31,14 @@ def result(cmd):
     record(kind)
     now = int(time.time())
     if kind == "camera/stream":
+        record("stream:" + cmd["entity_id"])
         return {"url": "/live.m3u8"}
     if kind == "frigate/events/get":
         return json.dumps([dict(id="001-event", label="person", camera="porch", start_time=now-60,
                                 end_time=now-35, has_clip=True, has_snapshot=True)])
     if kind == "frigate/recordings/get":
         t = cmd["after"]
-        return json.dumps([dict(start_time=t, end_time=min(t+240, now))])
+        return json.dumps([dict(start_time=t, end_time=min(t+240, cmd["before"]))])
     return {}
 
 
@@ -72,7 +73,7 @@ async def serve(request):
             tiles=[{"entity": "light.item"+str(i), "name": n} for i, n in enumerate(LIGHTS)]))
     if path.startswith("/api/frigate/frigate/recording/"):
         return web.FileResponse("test.mp4")
-    if path.startswith("/api/frigate/frigate/thumbnail/"):
+    if path.startswith(("/api/frigate/frigate/thumbnail/", "/api/camera_proxy/")):
         return web.FileResponse("poster.jpg")
     if path in ("/live.m3u8", "/live0.ts"):
         return web.FileResponse(path[1:])
@@ -161,19 +162,26 @@ def exercise(apk):
         activate("Cameras")
         expect("/live0.ts", 2)
         activate("4 views")
-        expect("/live0.ts", 6)
+        # The first two players stay attached when the second row appears.
+        for name in NAMES:
+            expect("stream:camera." + name.lower())
+        expect("/live0.ts", 4)
         activate("Events")
         expect("/api/frigate/frigate/thumbnail/")
         activate("Person")
         expect("/api/frigate/frigate/recording/")
         time.sleep(2)
         key("BACK")
+        time.sleep(1)
         activate("Recordings")
         expect("frigate/recordings/get")
         activate("Until")
         expect("/api/frigate/frigate/recording/", 2)
+        time.sleep(2)
         key("BACK")
+        time.sleep(1)
         key("BACK")
+        time.sleep(1)
         assert any("Cameras" in n[0] for n in dump())
         assert "unexpected credentials" not in CALLS
         print("TV smoke test passed", flush=True)
