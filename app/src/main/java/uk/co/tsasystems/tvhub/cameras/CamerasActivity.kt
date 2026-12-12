@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.tv.material3.*
 import org.json.JSONObject
 import uk.co.tsasystems.tvhub.core.Prefs
@@ -32,14 +33,14 @@ import uk.co.tsasystems.tvhub.ha.HaApi
 import uk.co.tsasystems.tvhub.launcher.TvHubTheme
 
 class CamerasActivity : ComponentActivity() {
-    private var visible by mutableStateOf(false)
-    override fun onStart() { super.onStart(); visible = true }
-    override fun onStop() { visible = false; super.onStop() }
+    private var cameraScreenStarted by mutableStateOf(false)
+    override fun onStart() { super.onStart(); cameraScreenStarted = true }
+    override fun onStop() { cameraScreenStarted = false; super.onStop() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_SECURE)
-        setContent { TvHubTheme { if (visible) Cameras { finish() } } }
+        setContent { TvHubTheme { if (cameraScreenStarted) Cameras { finish() } } }
     }
 }
 
@@ -163,7 +164,7 @@ private fun Cameras(exit: () -> Unit) {
     }
     watch?.let { item ->
         Dialog(onDismissRequest = { watch = null },
-            properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
+            properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false, securePolicy = SecureFlagPolicy.SecureOn)) {
             Box(Modifier.fillMaxSize().background(Color.Black)) {
                 if (item.picture != null) Picture(item.picture, large = true, alternate = item.fallback)
                 else Video(item, full = true)

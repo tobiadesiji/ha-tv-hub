@@ -66,6 +66,7 @@ object Prefs {
             val id = slug(deviceName).ifBlank { "tv" } + "_" + UUID.randomUUID().toString().take(4)
             sp.edit().putString(NODE_ID, id)
                 .putString(HOME_OVERRIDE, "false")
+                .putString(LAUNCHER_CONFIG_JSON, """{"theme":"dusk"}""")
                 .putString("sendspin_unpaired_access", "false")
                 .apply()
         }

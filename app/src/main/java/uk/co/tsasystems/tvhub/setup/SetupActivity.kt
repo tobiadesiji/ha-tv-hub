@@ -268,7 +268,7 @@ private fun RoomStep(back: () -> Unit, next: () -> Unit) {
                             val used = (0 until existing.length()).map { existing.optJSONObject(it)?.optString("entity") }.toSet()
                             tiles.filterNot { it in used }.forEach { existing.put(JSONObject().put("entity", it)) }
                             if (!cfg.has("sections")) cfg.put("sections", JSONArray(listOf("favourites","tiles","apps","glance","rooms","music","dashboards")))
-                            if (!cfg.has("theme")) cfg.put("theme", "aurora")
+                            if (!cfg.has("theme")) cfg.put("theme", "dusk")
                             if (!cfg.has("dashboards")) cfg.put("dashboards", JSONArray().put(JSONObject().put("name", "Overview").put("path", "/lovelace")))
                             cfg.put("tiles", existing).put("title", room.name).put("room_cameras", JSONArray(cameras))
                         }

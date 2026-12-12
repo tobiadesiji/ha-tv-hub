@@ -230,6 +230,7 @@ function initNow() {
 let layout = null;
 
 const THEMES = [
+  { id: 'dusk', name: 'Dusk', bg: 'linear-gradient(105deg,#091220,transparent),radial-gradient(circle at 72% 28%,#ffe4b7 0 6%,transparent 7%),linear-gradient(#263a62,#ffbc8c 38%,#474461 40%,#0a101e 72%)', card: '#192639', border: '1px solid #ffffff22', radius: '6px' },
   { id: 'classic', name: 'Classic', bg: 'linear-gradient(#0b1424, #060a12)', card: 'rgba(255,255,255,.16)', radius: '6px' },
   { id: 'glass', name: 'Glass', bg: 'radial-gradient(circle at 15% 20%, rgba(91,140,255,.6), transparent 55%), radial-gradient(circle at 85% 85%, rgba(255,143,177,.5), transparent 50%), linear-gradient(#2b3a55, #151b2b)', card: 'rgba(255,255,255,.22)', border: '1px solid rgba(255,255,255,.35)', radius: '8px' },
   { id: 'aurora', name: 'Aurora', bg: 'radial-gradient(circle at 20% 15%, rgba(52,211,153,.55), transparent 55%), radial-gradient(circle at 75% 10%, rgba(139,92,246,.5), transparent 50%), linear-gradient(#050b1a, #02040a)', card: 'rgba(255,255,255,.13)', border: '1px solid rgba(255,255,255,.16)', radius: '7px' },

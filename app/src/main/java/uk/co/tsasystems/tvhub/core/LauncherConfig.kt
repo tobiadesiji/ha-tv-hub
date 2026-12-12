@@ -20,7 +20,7 @@ data class RoomCard(val name: String, val area: String?, val image: String?, val
  * ```json
  * {
  *   "title": "Living Room",
- *   "theme": "glass",               // classic, glass, aurora, minimal, seasonal
+ *   "theme": "glass",               // dusk, classic, glass, aurora, minimal, seasonal
  *   "wallpaper": "/local/tv/wall.jpg",
  *   "accent": "#F0A64A",
  *   "card_size": "medium",          // small, medium, large

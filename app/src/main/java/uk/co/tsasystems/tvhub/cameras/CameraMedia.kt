@@ -65,7 +65,7 @@ private fun loadPicture(path: String, maxEdge: Int): ImageBitmap? = runCatching 
         val limit = 6L * 1024 * 1024
         val body = response.body ?: return@use null
         if (body.contentLength() > limit || body.source().request(limit + 1)) return@use null
-        val bytes = body.bytes()
+        val bytes = body.source().readByteArray()
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
         if (opts.outWidth <= 0 || opts.outHeight <= 0) return@use null

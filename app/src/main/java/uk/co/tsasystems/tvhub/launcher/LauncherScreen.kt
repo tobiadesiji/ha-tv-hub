@@ -50,6 +50,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -212,7 +213,8 @@ fun LauncherScreen(
     onAppInfo: (String) -> Unit,
 ) {
     val theme = remember(config.theme, config.accent) { HubTheme.byId(config.theme).withAccent(config.accent) }
-    val look = Look(theme, cardSize(config.cardSize))
+    val dusk = theme.id == "dusk"
+    val look = Look(theme, if (dusk && config.cardSize == "medium") CardSize(157.dp, 88.dp) else cardSize(config.cardSize))
 
     val visibleApps = apps.filter { it.packageName !in config.hiddenApps }
     val hiddenApps = apps.filter { it.packageName in config.hiddenApps }
@@ -289,7 +291,7 @@ fun LauncherScreen(
 
     Box(Modifier.fillMaxSize()) {
         ThemeBackground(theme, config.wallpaper)
-        AmbientArt(ambient)
+        if (!dusk) AmbientArt(ambient)
 
         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
         val pivot = remember(listState) { PivotScroll(listState) }
@@ -298,46 +300,28 @@ fun LauncherScreen(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 48.dp, vertical = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(horizontal = 48.dp, vertical = 23.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item { Hero(title, weatherId?.let { states[it] }, nowPlaying, theme) }
-
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Surface(
-                        onClick = onQuickControls,
-                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(28.dp)),
-                        colors = surfaceColors(theme), border = surfaceBorder(theme),
-                    ) {
-                        Row(Modifier.padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            HaIcon("mdi:tune-variant", 22.sp, LocalContentColor.current)
-                            Spacer(Modifier.width(9.dp))
-                            Text("Quick controls", fontSize = 17.sp)
-                        }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (Prefs.haConfigured) {
+                        LauncherAction("mdi:tune-variant", "Quick controls", theme, primary = true, onClick = onQuickControls)
+                        LauncherAction("mdi:cctv", "Cameras", theme, onClick = onCameras)
+                        LauncherAction("mdi:home-variant-outline", "Room setup", theme, onClick = onRoomSetup)
+                    } else {
+                        LauncherAction("mdi:home-assistant", "Connect Home Assistant", theme, primary = true, onClick = onRoomSetup)
                     }
-                    if (Prefs.haConfigured) Surface(
-                        onClick = onCameras,
-                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(28.dp)),
-                        colors = surfaceColors(theme), border = surfaceBorder(theme),
-                    ) {
-                        Text("Cameras", Modifier.padding(horizontal = 20.dp, vertical = 10.dp), fontSize = 17.sp)
-                    }
-                    Surface(
-                        onClick = onRoomSetup,
-                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(28.dp)),
-                        colors = surfaceColors(theme), border = surfaceBorder(theme),
-                    ) {
-                        Text(if (Prefs.haConfigured) "Room setup" else "Connect Home Assistant",
-                            Modifier.padding(horizontal = 20.dp, vertical = 10.dp), fontSize = 17.sp)
-                    }
+                    Spacer(Modifier.weight(1f))
+                    LauncherAction("mdi:cog-outline", "Settings", theme, onClick = onSettings)
                 }
             }
             for (section in sections) when (section) {
                 "glance" -> if (config.glance.isNotEmpty()) item { GlanceRow(config.glance, states, theme) }
 
                 "favourites" -> if (pinned.isNotEmpty()) item {
-                    Section("Favourites", theme) {
+                    Section("Favourite apps", theme) {
                         itemsIndexed(pinned) { i, app ->
                             AppCard(app, look, Modifier.initialFocus("favourites", i), { appOptions = app }, { ambient = it }) { onApp(app) }
                         }
@@ -373,7 +357,7 @@ fun LauncherScreen(
                 }
 
                 "tiles" -> if (config.tiles.isNotEmpty()) item {
-                    Section("Home", theme, hint = "Hold OK for more controls") {
+                    Section("Room controls", theme, hint = "Hold OK for more controls") {
                         itemsIndexed(config.tiles) { i, tile ->
                             val state = states[tile.entity]
                             TileCard(
@@ -401,12 +385,13 @@ fun LauncherScreen(
                 }
 
                 "apps" -> {
-                    val rows = others.chunked(6)
+                    val perRow = if (dusk && config.cardSize == "medium") 5 else 6
+                    val rows = others.chunked(perRow)
                     rows.forEachIndexed { rowIndex, row ->
                         item {
                             Section(if (rowIndex == 0) "Apps" else null, theme, hint = if (rowIndex == 0) "Hold OK to favourite or hide" else null) {
                                 itemsIndexed(row) { i, app ->
-                                    AppCard(app, look, Modifier.initialFocus("apps", rowIndex * 6 + i), { appOptions = app }, { ambient = it }) { onApp(app) }
+                                    AppCard(app, look, Modifier.initialFocus("apps", rowIndex * perRow + i), { appOptions = app }, { ambient = it }) { onApp(app) }
                                 }
                                 if (rowIndex == rows.lastIndex && hiddenApps.isNotEmpty()) item {
                                     ActionCard("mdi:eye-off-outline", "Hidden apps (${hiddenApps.size})", look, Modifier) { showHidden = true }
@@ -485,6 +470,7 @@ private fun ThemeBackground(theme: HubTheme, wallpaperUrl: String?) {
         value = wallpaperUrl?.let { loadImage(it) }
     }
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(theme.background))) {
+        if (theme.id == "dusk" && wallpaper == null) Dusk()
         wallpaper?.let { img ->
             Image(
                 img, null,
@@ -561,40 +547,60 @@ private fun Hero(title: String, weather: EntityState?, np: uk.co.tsasystems.tvhu
         else -> "Good evening"
     }
 
-    Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
-        Column(Modifier.weight(1f)) {
-            if (title.isNotBlank()) Text(title, fontSize = 20.sp, fontWeight = FontWeight.Medium, color = theme.accent)
-            Text(
-                time,
-                fontSize = 76.sp,
-                fontWeight = FontWeight.ExtraLight,
-                letterSpacing = (-3).sp,
-                lineHeight = 76.sp,
-                color = theme.text,
-            )
-            Text("$greeting. $date", fontSize = 20.sp, color = theme.muted)
-        }
-        val showNp = np.state != uk.co.tsasystems.tvhub.media.NowPlaying.State.IDLE && np.title.isNotBlank()
-        if (weather != null || showNp) Spacer(Modifier.width(32.dp))
-        // Right-hand column: the weather, with what's playing underneath it.
-        Column(horizontalAlignment = Alignment.End) {
-          if (weather != null) {
-            Column(horizontalAlignment = Alignment.End) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    HaIcon(HaIcons.resolve(null, weather.entityId, weather), 60.sp, theme.accent)
-                    Spacer(Modifier.width(12.dp))
-                    val t = weather.attributes.optDouble("temperature", Double.NaN)
-                    if (!t.isNaN()) {
-                        Text("${t.roundToInt()}°", fontSize = 64.sp, fontWeight = FontWeight.Light, color = theme.text)
-                    }
-                }
-                Text(conditionText(weather.state), fontSize = 18.sp, color = theme.muted)
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Image(androidx.compose.ui.res.painterResource(uk.co.tsasystems.tvhub.R.drawable.ic_launcher),
+                null, Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)))
+            Spacer(Modifier.width(10.dp))
+            Text("HA TV Hub", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = theme.text)
+            Spacer(Modifier.weight(1f))
+            if (weather != null && weather.state !in listOf("unknown", "unavailable")) {
+                HaIcon(HaIcons.resolve(null, weather.entityId, weather), 23.sp, theme.accent)
+                Spacer(Modifier.width(7.dp))
+                Text(weatherLine(weather), fontSize = 16.sp, color = theme.text, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 210.dp))
+                Spacer(Modifier.width(20.dp))
             }
-          }
-          if (showNp) {
-            if (weather != null) Spacer(Modifier.height(14.dp))
-            NowPlayingCard(np, theme)
-          }
+            Text(date, fontSize = 16.sp, color = theme.text, maxLines = 1)
+            Spacer(Modifier.width(16.dp))
+            Text(time, fontSize = 23.sp, fontWeight = FontWeight.Medium, color = theme.text)
+        }
+        Spacer(Modifier.height(18.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title.uppercase(Locale.getDefault()), fontSize = 13.sp, letterSpacing = 2.sp,
+                    color = theme.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(greeting, fontSize = 46.sp, lineHeight = 54.sp, letterSpacing = (-1.5).sp,
+                    fontWeight = FontWeight.Medium, color = theme.text, maxLines = 1)
+            }
+            if (np.state != uk.co.tsasystems.tvhub.media.NowPlaying.State.IDLE && np.title.isNotBlank())
+                NowPlayingCard(np, theme)
+        }
+    }
+}
+
+@Composable
+private fun LauncherAction(icon: String, title: String, theme: HubTheme, primary: Boolean = false, onClick: () -> Unit) {
+    val pill = RoundedCornerShape(28.dp)
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(pill),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (primary) Color(0xFFF2F6FF) else Color(0xED19283A),
+            contentColor = if (primary) Color(0xFF0D1B32) else Color.White,
+            focusedContainerColor = theme.accent,
+            focusedContentColor = if (androidx.core.graphics.ColorUtils.calculateLuminance(
+                theme.accent.toArgb()) > 0.4) Color(0xFF081320) else Color.White,
+        ),
+        border = ClickableSurfaceDefaults.border(
+            focusedBorder = Border(BorderStroke(2.dp, Color.White), shape = pill, inset = 3.dp),
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
+    ) {
+        Row(Modifier.padding(horizontal = 17.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            HaIcon(icon, 20.sp, LocalContentColor.current)
+            Spacer(Modifier.width(8.dp))
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1)
         }
     }
 }
@@ -880,7 +886,7 @@ private fun Section(title: String?, theme: HubTheme, hint: String? = null, conte
     Column {
         if (title != null) {
             Row(Modifier.padding(start = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.Bottom) {
-                Text(title, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = theme.text.copy(alpha = 0.92f))
+                Text(title, fontSize = 19.sp, fontWeight = FontWeight.Medium, color = theme.text.copy(alpha = 0.96f))
                 if (hint != null) {
                     Spacer(Modifier.width(14.dp))
                     Text(hint, fontSize = 14.sp, color = theme.muted, modifier = Modifier.padding(bottom = 3.dp))
@@ -945,8 +951,8 @@ private fun AppCard(
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(theme.radius)),
             colors = surfaceColors(theme),
             border = surfaceBorder(theme),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
-            glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(theme.accent.copy(alpha = 0.55f), 18.dp)),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.055f),
+            glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(theme.accent.copy(alpha = 0.35f), 12.dp)),
         ) {
             val bitmap = art?.first
             if (bitmap != null && art?.second == true) {
@@ -995,7 +1001,7 @@ private fun TileCard(
         border = surfaceBorder(theme),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
     ) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.SpaceBetween) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = if (look.card.height < 100.dp) 8.dp else 12.dp), verticalArrangement = Arrangement.SpaceBetween) {
             // Lights show their colour when on; anything off is dimmed, like Home Assistant's tiles.
             val rgb = state?.attributes?.optJSONArray("rgb_color")
             val iconColor = when {

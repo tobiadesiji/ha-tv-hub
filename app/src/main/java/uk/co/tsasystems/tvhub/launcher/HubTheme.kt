@@ -33,6 +33,12 @@ data class HubTheme(
     }
 
     companion object {
+        val DUSK = HubTheme(
+            id = "dusk", name = "Dusk",
+            background = listOf(Color(0xFF162840), Color(0xFF090F1B)),
+            card = Color(0xED192639), cardFocused = Color(0xFF304767), cardOn = Color(0xF12B4155),
+            border = Color(0x20FFFFFF), accent = Color(0xFFBADFFF), radius = 13.dp,
+        )
         val CLASSIC = HubTheme(
             id = "classic", name = "Classic",
             background = listOf(Color(0xFF0B1424), Color(0xFF060A12)),
@@ -97,9 +103,10 @@ data class HubTheme(
             }
         }
 
-        val ALL_IDS = listOf("classic", "glass", "aurora", "minimal", "seasonal")
+        val ALL_IDS = listOf("dusk", "classic", "glass", "aurora", "minimal", "seasonal")
 
         fun byId(id: String?): HubTheme = when (id) {
+            "dusk" -> DUSK
             "glass" -> GLASS
             "aurora" -> AURORA
             "minimal" -> MINIMAL
