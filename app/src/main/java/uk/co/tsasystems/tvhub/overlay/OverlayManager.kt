@@ -365,6 +365,7 @@ object OverlayManager {
     }
 
     fun closeAll() {
+        QuickControls.close()
         closeNotification()
         closeCamera()
     }

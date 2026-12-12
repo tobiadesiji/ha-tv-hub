@@ -87,6 +87,14 @@ class SettingsActivity : Activity() {
         button("Save") { save() }
         button("Pair with phone") { PairActivity.open(this) }
         button("Run setup") { uk.co.tsasystems.tvhub.setup.SetupActivity.open(this) }
+        button("Panel shortcut") {
+            val choices = arrayOf("Off", "Blue", "Green", "Yellow", "Red", "Menu")
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Quick controls · requires accessibility")
+                .setItems(choices) { _, i ->
+                    Prefs.setInternal("panel_key", choices[i].lowercase())
+                }.show()
+        }
         button("Test pop-up") {
             CommandRouter.run(this, JSONObject()
                 .put("action", "notify")

@@ -147,6 +147,7 @@ object CommandRouter {
                     OverlayManager.showCamera(context, cmd)
                 }
             }
+            "quick_controls" -> uk.co.tsasystems.tvhub.overlay.QuickControls.toggle(context)
             "close_camera" -> OverlayManager.closeCamera()
             "close_notification" -> OverlayManager.closeNotification()
             "close_overlays" -> OverlayManager.closeAll()

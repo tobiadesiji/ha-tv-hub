@@ -55,6 +55,12 @@ class HubAccessibilityService : AccessibilityService() {
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
         DeviceState.lastInputAt = android.os.SystemClock.elapsedRealtime()
+        val panel = uk.co.tsasystems.tvhub.overlay.QuickControls
+        if (panel.matches(event.keyCode)) {
+            if (event.action == KeyEvent.ACTION_UP) panel.toggle(this)
+            return true
+        }
+        if (panel.visible) return false
         if (Prefs.voiceRemoteKey && event.keyCode in setOf(KeyEvent.KEYCODE_SEARCH, KeyEvent.KEYCODE_ASSIST, KeyEvent.KEYCODE_VOICE_ASSIST)) {
             if (event.action == KeyEvent.ACTION_UP) uk.co.tsasystems.tvhub.voice.VoiceAssistant.toggle()
             return true
@@ -95,6 +101,7 @@ class HubAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        uk.co.tsasystems.tvhub.overlay.QuickControls.closeFor(this)
         instance = null
         DeviceState.accessibilityActive.value = false
         super.onDestroy()

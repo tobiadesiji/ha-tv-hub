@@ -255,6 +255,7 @@ class HubService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        uk.co.tsasystems.tvhub.overlay.QuickControls.close()
         runCatching { unregisterReceiver(screenReceiver) }
         uk.co.tsasystems.tvhub.sendspin.Sendspin.stop()
         esphome?.stop()

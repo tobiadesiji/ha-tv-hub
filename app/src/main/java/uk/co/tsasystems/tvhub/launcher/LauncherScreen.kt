@@ -216,6 +216,7 @@ fun LauncherScreen(
     val pinned = config.pinnedApps.mapNotNull { p -> visibleApps.firstOrNull { it.packageName == p } }
     val others = visibleApps.filter { it.packageName !in config.pinnedApps }
     val sections = config.sections
+    val activity = LocalContext.current as android.app.Activity
 
     var detailTile by remember { mutableStateOf<HaTile?>(null) }
     var ambient by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -296,6 +297,29 @@ fun LauncherScreen(
         ) {
             item { Hero(title, weatherId?.let { states[it] }, nowPlaying, theme) }
 
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Surface(
+                        onClick = { uk.co.tsasystems.tvhub.overlay.QuickControls.toggle(activity) },
+                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(28.dp)),
+                        colors = surfaceColors(theme), border = surfaceBorder(theme),
+                    ) {
+                        Row(Modifier.padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            HaIcon("mdi:tune-variant", 22.sp, LocalContentColor.current)
+                            Spacer(Modifier.width(9.dp))
+                            Text("Quick controls", fontSize = 17.sp)
+                        }
+                    }
+                    Surface(
+                        onClick = { uk.co.tsasystems.tvhub.setup.SetupActivity.open(activity) },
+                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(28.dp)),
+                        colors = surfaceColors(theme), border = surfaceBorder(theme),
+                    ) {
+                        Text(if (Prefs.haConfigured) "Room setup" else "Connect Home Assistant",
+                            Modifier.padding(horizontal = 20.dp, vertical = 10.dp), fontSize = 17.sp)
+                    }
+                }
+            }
             for (section in sections) when (section) {
                 "glance" -> if (config.glance.isNotEmpty()) item { GlanceRow(config.glance, states, theme) }
 
@@ -529,10 +553,10 @@ private fun Hero(title: String, weather: EntityState?, np: uk.co.tsasystems.tvhu
             if (title.isNotBlank()) Text(title, fontSize = 20.sp, fontWeight = FontWeight.Medium, color = theme.accent)
             Text(
                 time,
-                fontSize = 112.sp,
+                fontSize = 76.sp,
                 fontWeight = FontWeight.ExtraLight,
                 letterSpacing = (-3).sp,
-                lineHeight = 112.sp,
+                lineHeight = 76.sp,
                 color = theme.text,
             )
             Text("$greeting. $date", fontSize = 20.sp, color = theme.muted)
