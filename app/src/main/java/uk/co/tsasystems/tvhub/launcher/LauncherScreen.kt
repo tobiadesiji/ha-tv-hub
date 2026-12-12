@@ -3,6 +3,9 @@
 package uk.co.tsasystems.tvhub.launcher
 
 import android.graphics.BitmapFactory
+import android.view.KeyEvent
+import android.view.ViewConfiguration
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -550,11 +553,9 @@ private fun Hero(title: String, weather: EntityState?, np: uk.co.tsasystems.tvhu
 
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Image(androidx.compose.ui.res.painterResource(uk.co.tsasystems.tvhub.R.drawable.ic_launcher),
-                null, Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)))
-            Spacer(Modifier.width(10.dp))
-            Text("HA TV Hub", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = theme.text)
-            Spacer(Modifier.weight(1f))
+            Text(title.uppercase(Locale.getDefault()), fontSize = 14.sp, letterSpacing = 2.sp,
+                color = theme.accent, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(end = 12.dp))
             if (weather != null && weather.state !in listOf("unknown", "unavailable")) {
                 HaIcon(HaIcons.resolve(null, weather.entityId, weather), 23.sp, theme.accent)
                 Spacer(Modifier.width(7.dp))
@@ -566,14 +567,10 @@ private fun Hero(title: String, weather: EntityState?, np: uk.co.tsasystems.tvhu
             Spacer(Modifier.width(16.dp))
             Text(time, fontSize = 23.sp, fontWeight = FontWeight.Medium, color = theme.text)
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(title.uppercase(Locale.getDefault()), fontSize = 13.sp, letterSpacing = 2.sp,
-                    color = theme.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(greeting, fontSize = 46.sp, lineHeight = 54.sp, letterSpacing = (-1.5).sp,
-                    fontWeight = FontWeight.Medium, color = theme.text, maxLines = 1)
-            }
+            Text(greeting, fontSize = 46.sp, lineHeight = 54.sp, letterSpacing = (-1.5).sp,
+                fontWeight = FontWeight.Medium, color = theme.text, maxLines = 1, modifier = Modifier.weight(1f))
             if (np.state != uk.co.tsasystems.tvhub.media.NowPlaying.State.IDLE && np.title.isNotBlank())
                 NowPlayingCard(np, theme)
         }
@@ -694,7 +691,28 @@ private fun MusicCard(
     onClick: () -> Unit,
 ) {
     val art by produceState<ImageBitmap?>(null, item.image) { value = item.image?.let { loadImage(it) } }
-    Column(Modifier.width(176.dp)) {
+    // Finish the gesture in the card's window. Otherwise the new dialog can receive
+    // repeated OK events or the release and immediately select its first speaker.
+    val press = remember(item.uri) { MusicPress() }
+    Column(Modifier.width(176.dp).onFocusChanged { if (!it.hasFocus) press.cancel() }
+        .onPreviewKeyEvent { key ->
+            val e = key.nativeKeyEvent
+            when (e.keyCode) {
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    when (e.action) {
+                        KeyEvent.ACTION_DOWN -> press.down(e.keyCode, e.eventTime, e.repeatCount, e.isLongPress)
+                        KeyEvent.ACTION_UP -> when (press.up(e.keyCode, e.eventTime, e.isCanceled,
+                            ViewConfiguration.getLongPressTimeout())) {
+                            MusicPress.Action.PICK -> onLongClick()
+                            MusicPress.Action.PLAY -> onClick()
+                            null -> Unit
+                        }
+                    }
+                    true
+                }
+                else -> false
+            }
+        }) {
         Surface(
             onClick = onClick,
             onLongClick = onLongClick,

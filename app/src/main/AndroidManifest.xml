@@ -137,7 +137,7 @@
         <!-- Home-key override, foreground app tracking and overlays -->
         <service
             android:name=".access.HubAccessibilityService"
-            android:exported="false"
+            android:exported="true"
             android:label="@string/accessibility_label"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>

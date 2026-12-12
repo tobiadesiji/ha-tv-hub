@@ -89,6 +89,7 @@ class WebActivity : Activity() {
     }
 
     private fun load(intent: Intent?) {
+        uk.co.tsasystems.tvhub.overlay.QuickControls.close()
         intent?.getStringExtra(EXTRA_URL)?.let { webView.loadUrl(it) }
         webView.requestFocus()
     }

@@ -2,9 +2,12 @@ package uk.co.tsasystems.tvhub.setup
 
 import android.Manifest
 import android.app.Activity
+import android.app.role.RoleManager
 import android.app.AppOpsManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
+import android.app.AlertDialog
+import android.widget.Toast
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -16,6 +19,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import uk.co.tsasystems.tvhub.access.HubAccessibilityService
 import uk.co.tsasystems.tvhub.core.DeviceState
+import uk.co.tsasystems.tvhub.media.MediaListener
+import uk.co.tsasystems.tvhub.service.PowerControl
 
 /**
  * Everything the app can be granted, what each one unlocks, how to grant it on the TV, and the
@@ -63,28 +68,92 @@ object Permissions {
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
-    fun requestAccessibility(a: android.app.Activity): Boolean {
-        android.app.AlertDialog.Builder(a)
-            .setTitle("Allow remote controls and overlays?")
-            .setMessage("The optional HA TV Hub accessibility service can read screen content and remote key presses, " +
-                "identify the active app, display overlays and perform actions such as pressing buttons or entering text. " +
-                "App and button events can be sent to your configured home integrations. Authorised remote users can " +
-                "request screenshots and control the TV. Only enable this on a trusted network. " +
-                "You can disable the service at any time in Accessibility settings.")
+    fun appInfo(a: Activity) {
+        if (!start(a, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri(a)), Intent(Settings.ACTION_SETTINGS))) {
+            Toast.makeText(a, "Open Settings → Apps → HA TV Hub on your TV.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun openOrExplain(a: Activity, hint: String, vararg intents: Intent): Boolean {
+        if (!start(a, *intents)) {
+            AlertDialog.Builder(a)
+                .setTitle("No direct shortcut on this TV")
+                .setMessage(hint)
+                .setPositiveButton("TV settings") { _, _ ->
+                    if (!start(a, Intent(Settings.ACTION_SETTINGS))) appInfo(a)
+                }
+                .setNegativeButton("Close", null)
+                .show()
+        }
+        return true
+    }
+
+    private fun restrictedHint(): String = if (Build.VERSION.SDK_INT >= 33)
+        " If Android says this setting is restricted, check App info → More → Allow restricted settings. " +
+            "Only use this option for a trusted installation. Some TVs omit it."
+    else ""
+
+    fun requestAccessibility(a: Activity): Boolean {
+        AlertDialog.Builder(a)
+            .setTitle("Home button and overlays")
+            .setMessage("In Accessibility, select HA TV Hub home button and overlays. " +
+                "Return here to choose whether Home opens the hub." + restrictedHint() +
+                "\n\nThis optional service can read screen content and remote keys, identify the active app, " +
+                "show overlays, press buttons and enter text. App and button events can be sent to your home integrations. " +
+                "Authorised remote users can request screenshots and control the TV. Use only on a trusted network. " +
+                "You can switch it off in Accessibility at any time.")
             .setNegativeButton("Cancel", null)
-            .setPositiveButton("Continue to settings") { _, _ -> start(a, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-            .show()
+            .setNeutralButton("App info") { _, _ -> appInfo(a) }
+            .setPositiveButton("Accessibility") { _, _ ->
+                openOrExplain(a, "Look under System or Device preferences → Accessibility → Services. " +
+                    "If your TV has no service list, you can still use Quick controls in the hub.",
+                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }.show()
+        return true
+    }
+
+    private fun listenerSettings(a: Activity): Boolean {
+        val detail = Intent("android.settings.NOTIFICATION_LISTENER_DETAIL_SETTINGS")
+            .putExtra("android.provider.extra.NOTIFICATION_LISTENER_COMPONENT_NAME",
+                ComponentName(a, MediaListener::class.java).flattenToString())
+        return openOrExplain(a, "Look under Apps → Special app access → Notification access. " +
+            "Choose HA TV Hub media." + restrictedHint(), detail, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+    }
+
+    private fun notificationSettings(a: Activity): Boolean {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            !a.getSharedPreferences("permission_prompts", Context.MODE_PRIVATE).getBoolean("notifications", false)) {
+            a.getSharedPreferences("permission_prompts", Context.MODE_PRIVATE).edit().putBoolean("notifications", true).apply()
+            a.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 42)
+        } else if (!start(a, Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, a.packageName))) {
+            appInfo(a)
+        }
         return true
     }
 
     fun accessibilityOn(c: Context): Boolean {
         if (DeviceState.accessibilityActive.value) return true
         val enabled = Settings.Secure.getString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
-        val me = ComponentName(c, HubAccessibilityService::class.java).flattenToString()
-        return enabled.split(':').any { it.equals(me, ignoreCase = true) }
+        val me = ComponentName(c, HubAccessibilityService::class.java)
+        return enabled.split(':').any { ComponentName.unflattenFromString(it) == me }
+    }
+
+    private fun requestDefaultHome(a: Activity): Boolean {
+        if (Build.VERSION.SDK_INT >= 29) {
+            val roles = a.getSystemService(RoleManager::class.java)
+            if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_HOME) &&
+                !roles.isRoleHeld(RoleManager.ROLE_HOME) && start(a, roles.createRequestRoleIntent(RoleManager.ROLE_HOME))) {
+                return true
+            }
+        }
+        return openOrExplain(a, "Look under Apps → Default apps → Home app. Some TVs keep the built-in launcher.",
+            Intent(Settings.ACTION_HOME_SETTINGS))
     }
 
     fun isDefaultHome(c: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= 29 && c.getSystemService(RoleManager::class.java)
+                ?.isRoleHeld(RoleManager.ROLE_HOME) == true) return true
         val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         return c.packageManager.resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == c.packageName
     }
@@ -94,9 +163,9 @@ object Permissions {
             Item(
                 id = "accessibility",
                 title = "Accessibility service",
-                unlocks = "Catches the Home button, shows pop-ups over other apps, knows which app is open, " +
+                unlocks = "Enables optional Home button capture, shows pop-ups, identifies the active app, " +
                     "and lets Home Assistant press remote buttons and show the live view.",
-                adb = "adb shell settings put secure enabled_accessibility_services $PKG/$PKG.access.HubAccessibilityService",
+                adb = "",
                 granted = ::accessibilityOn,
                 request = ::requestAccessibility,
                 important = true,
@@ -110,7 +179,9 @@ object Permissions {
                 adb = "adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow",
                 granted = { Settings.canDrawOverlays(it) },
                 request = { a ->
-                    start(a, Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkgUri(a)), Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
+                    openOrExplain(a, "Look under Apps → Special app access → Display over other apps. " +
+                        "If missing, the optional accessibility service can also show pop-ups.",
+                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkgUri(a)), Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
                 },
             ),
         )
@@ -134,7 +205,7 @@ object Permissions {
                 granted = { c ->
                     androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(c).contains(c.packageName)
                 },
-                request = { a -> start(a, Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")) },
+                request = ::listenerSettings,
             ),
         )
         add(
@@ -147,18 +218,16 @@ object Permissions {
                 request = { a -> a.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41); true },
             ),
         )
-        if (Build.VERSION.SDK_INT >= 33) {
-            add(
-                Item(
-                    id = "notifications",
-                    title = "Notifications",
-                    unlocks = "Shows that HA TV Hub is running, which keeps Android from stopping it.",
-                    adb = "adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS",
-                    granted = { it.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED },
-                    request = { a -> a.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 42); true },
-                ),
-            )
-        }
+        add(
+            Item(
+                id = "notifications",
+                title = "App notifications",
+                unlocks = "Manage HA TV Hub notifications, including the Home Assistant connection.",
+                adb = if (Build.VERSION.SDK_INT >= 33) "adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS" else "",
+                granted = { androidx.core.app.NotificationManagerCompat.from(it).areNotificationsEnabled() },
+                request = ::notificationSettings,
+            ),
+        )
         if (!uk.co.tsasystems.tvhub.BuildConfig.PLAY_STORE) add(
             Item(
                 id = "install",
@@ -175,23 +244,26 @@ object Permissions {
             Item(
                 id = "turn_screen_on",
                 title = "Turn the TV on",
-                unlocks = "Turns the TV on from Home Assistant and the admin page. Android 14 has no screen for it; " +
-                    "the Update script on your computer grants it.",
+                unlocks = "Wake from standby via Home Assistant. Availability depends on your TV and its power settings.",
                 adb = "adb shell appops set $PKG TURN_SCREEN_ON allow",
-                granted = { appOp(it, "android:turn_screen_on") },
-                request = { false },
-                important = true,
+                granted = PowerControl::canTurnScreenOn,
+                request = { a ->
+                    val action = "android.settings.TURN_SCREEN_ON_SETTINGS"
+                    openOrExplain(a, "Check Apps → Special app access → Turn screen on. If missing, the hub will try " +
+                        "to wake the screen using Android’s activity method. Some TVs block this in standby. " +
+                        "For an external box, also check HDMI-CEC on both devices.",
+                        Intent(action, pkgUri(a)), Intent(action))
+                },
             ),
         )
         add(
             Item(
                 id = "home",
                 title = "Default home app",
-                unlocks = "Makes HA TV Hub the home screen. Most Google TV devices don't allow this; the accessibility " +
-                    "service catches the Home button instead.",
+                unlocks = "Choose the Android launcher. If your Chromecast still opens Google TV, set up Home button above.",
                 adb = "adb shell cmd package set-home-activity $PKG/.launcher.LauncherActivity",
                 granted = ::isDefaultHome,
-                request = { a -> start(a, Intent(Settings.ACTION_HOME_SETTINGS)) },
+                request = ::requestDefaultHome,
             ),
         )
     }

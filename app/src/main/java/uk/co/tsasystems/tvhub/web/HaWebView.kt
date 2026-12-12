@@ -78,11 +78,14 @@ object HaWebView {
                   var ha = document.querySelector('home-assistant');
                   var main = q(ha && ha.shadowRoot, 'home-assistant-main');
                   var mr = main && main.shadowRoot;
-                  style(mr, 'tvhub-k1', 'ha-sidebar{display:none!important} ha-drawer{--mdc-drawer-width:0px!important}');
+                  style(mr, 'tvhub-k1',
+                    ':host,ha-drawer{--ha-sidebar-width:0px!important;--mdc-drawer-width:0px!important;--ha-top-app-bar-width:100%!important}' +
+                    'ha-sidebar{display:none!important}');
                   var drawer = q(mr, 'ha-drawer');
                   style(drawer && drawer.shadowRoot, 'tvhub-k2',
-                    '.mdc-drawer{display:none!important} .mdc-drawer-app-content{margin-left:0!important;padding-left:0!important}');
-                  if (drawer) drawer.style.setProperty('--mdc-drawer-width', '0px');
+                    '.sidebar-shell,.mdc-drawer,.mdc-drawer-scrim,wa-drawer{display:none!important}' +
+                    '.app-content,.mdc-drawer-app-content{margin-inline-start:0!important;padding-inline-start:0!important;width:100%!important}');
+                  if (drawer && drawer.open) drawer.open = false;
                   var panel = q(q(mr, 'partial-panel-resolver'), 'ha-panel-lovelace') || q(mr, 'ha-panel-lovelace');
                   var root = q(panel && panel.shadowRoot, 'hui-root');
                   var rr = root && root.shadowRoot;
@@ -92,7 +95,13 @@ object HaWebView {
                   if (root) root.style.setProperty('--header-height', '0px');
                 } catch (e) {}
               }
+              // Custom elements can upgrade after the page has loaded.
               apply();
+              if (window.customElements) {
+                ['home-assistant-main','ha-drawer','hui-root'].forEach(function(tag) {
+                  customElements.whenDefined(tag).then(function(){ requestAnimationFrame(apply); });
+                });
+              }
               setInterval(apply, 800);
             })();
         """.trimIndent()
@@ -123,7 +132,7 @@ object HaWebView {
 
         val kiosk = kioskScript()
         if (kiosk != null && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            WebViewCompat.addDocumentStartJavaScript(wv, "document.addEventListener('DOMContentLoaded', function(){ $kiosk });", setOf("*"))
+            WebViewCompat.addDocumentStartJavaScript(wv, "document.addEventListener('DOMContentLoaded', function(){ $kiosk });", setOf(trustedOrigin!!))
         }
 
         wv.webChromeClient = WebChromeClient()

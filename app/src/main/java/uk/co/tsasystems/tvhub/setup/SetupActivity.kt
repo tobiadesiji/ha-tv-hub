@@ -7,6 +7,10 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.collectAsState
+import uk.co.tsasystems.tvhub.core.DeviceState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -73,6 +77,12 @@ class SetupActivity : ComponentActivity() {
 
         fun needed(): Boolean = Prefs.getRaw(DONE) != "1"
 
+        private const val PERMISSIONS = "permissions"
+
+        fun openPermissions(context: Context) {
+            context.startActivity(Intent(context, SetupActivity::class.java).putExtra(PERMISSIONS, true))
+        }
+
         fun open(context: Context) {
             val intent = Intent(context, SetupActivity::class.java)
             if (context !is android.app.Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -84,7 +94,13 @@ class SetupActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { SetupScreen(tick) { finishSetup() } }
+        setContent {
+            if (intent.getBooleanExtra(PERMISSIONS, false)) {
+                Box(Modifier.fillMaxSize().background(Bg).padding(horizontal = 48.dp, vertical = 22.dp)) {
+                    PermissionsStep(tick, null) { finish() }
+                }
+            } else SetupScreen(tick) { finishSetup() }
+        }
     }
 
     override fun onResume() {
@@ -114,7 +130,6 @@ private val Raised = Color(0xFF233956)
 private val Accent = Color(0xFF83D4FF)
 private val Muted = Color(0xFFB4C7DB)
 private val Ok = Color(0xFF7FC77F)
-private val Warn = Color(0xFFE4A15A)
 
 private val STEPS = listOf("Connect", "Your room", "Ready")
 
@@ -287,50 +302,86 @@ private fun RoomStep(back: () -> Unit, next: () -> Unit) {
 }
 
 @Composable
-private fun PermissionsStep(tick: Int, back: () -> Unit, next: () -> Unit) {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val activity = ctx as android.app.Activity
-    var missing by remember { mutableStateOf<String?>(null) }
-    // Re-read each permission whenever the activity resumes (tick changes).
-    val grantedNow = remember(tick) { Permissions.all.associate { it.id to runCatching { it.granted(ctx) }.getOrDefault(false) } }
-    Row {
-        Column(Modifier.weight(1f)) {
-            Heading(
-                "Permissions",
-                "Choose only the features you want. You can skip anything unavailable on this TV.",
-            )
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
-                items(Permissions.all, key = { it.id }) { p ->
-                    val granted = grantedNow[p.id] == true
-                    Surface(
-                        onClick = { if (!granted && !p.request(activity)) missing = p.id },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
-                        colors = ClickableSurfaceDefaults.colors(
-                            containerColor = Panel, contentColor = Color.White,
-                            focusedContainerColor = Raised, focusedContentColor = Color.White,
-                        ),
-                        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
-                    ) {
-                        Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(12.dp).background(if (granted) Ok else Warn, CircleShape))
-                            Spacer(Modifier.width(16.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(p.title, fontSize = 19.sp, fontWeight = FontWeight.Medium)
-                                Text(p.unlocks, color = Muted, fontSize = 14.sp, lineHeight = 20.sp)
-                                if (missing == p.id && !granted) {
-                                    Spacer(Modifier.height(6.dp))
-                                    Text("Unavailable in TV settings. You can skip this feature.", color = Warn, fontSize = 14.sp)
-                                }
-                            }
-                            Spacer(Modifier.width(16.dp))
-                            Text(if (granted) "On" else "Turn on", color = if (granted) Ok else Accent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+private fun PermissionsStep(tick: Int, back: (() -> Unit)?, next: () -> Unit) {
+    val activity = androidx.compose.ui.platform.LocalContext.current as android.app.Activity
+    val active by DeviceState.accessibilityActive.collectAsState()
+    val grantedNow = remember(tick, active) {
+        Permissions.all.associate { it.id to runCatching { it.granted(activity) }.getOrDefault(false) }
+    }
+    var capture by remember(tick) { mutableStateOf(Prefs.homeOverride) }
+    var missing by remember(tick) { mutableStateOf<String?>(null) }
+    val first = remember { FocusRequester() }
+    Column(Modifier.fillMaxSize()) {
+        Text("Permissions", color = Color.White, fontSize = 29.sp, fontWeight = FontWeight.Bold)
+        Text("All optional. Use ↑ and ↓ to move, OK to manage and Back to leave.",
+            color = Muted, fontSize = 15.sp)
+        // Keep the short list and its footer in one focus chain. A fixed footer can take
+        // focus before the next off-screen lazy row has been composed on smaller TVs.
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Permissions.all.forEach { p ->
+                val granted = grantedNow[p.id] == true
+                val service = p.id == "accessibility"
+                val viaService = p.id == "overlay" && !granted && active
+                val label = when {
+                    service && granted && !active -> "Check service"
+                    viaService -> "Via service"
+                    granted -> "On"
+                    else -> "Manage"
+                }
+                val detail = when {
+                    missing == p.id -> "No direct shortcut. Look under Apps → Special app access in TV settings."
+                    service && granted && !active -> "Selected but not connected. Check the service in Accessibility."
+                    viaService -> "Pop-ups already work through Accessibility. No extra permission is needed."
+                    else -> p.unlocks
+                }
+                PermissionRow(p.title, detail, label, if (service) active else granted || viaService,
+                    if (service) Modifier.focusRequester(first) else Modifier) {
+                    if (granted && p.id == "microphone") {
+                        Permissions.appInfo(activity)
+                    } else if (!p.request(activity)) missing = p.id
+                }
+                if (service) {
+                    PermissionRow("Home button", if (active)
+                        "Open the hub when you press Home. Some TVs reserve this button."
+                    else "Enable Accessibility first. You can also choose Default home app below.",
+                        if (!active) "Set up" else if (capture) "On · Disable" else "Off · Enable", active && capture) {
+                        if (!active) Permissions.requestAccessibility(activity)
+                        else {
+                            capture = !capture
+                            Prefs.homeOverride = capture
                         }
                     }
                 }
             }
-            Spacer(Modifier.height(20.dp))
-            Nav(back, "Continue", focusNext = false, next = next)
+            Nav(back, if (back == null) "Done" else "Continue", focusNext = false, next = next)
+        }
+    }
+    LaunchedEffect(Unit) { first.requestFocus() }
+}
+
+@Composable
+private fun PermissionRow(title: String, detail: String, label: String, enabled: Boolean,
+                          modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Panel, contentColor = Color.White,
+            focusedContainerColor = Color(0xFF234D73), focusedContentColor = Color.White,
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(10.dp).background(if (enabled) Ok else Muted, CircleShape))
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+                Text(detail, color = Muted, fontSize = 14.sp, lineHeight = 19.sp)
+            }
+            Spacer(Modifier.width(12.dp))
+            Text(label, color = if (enabled) Ok else Accent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }

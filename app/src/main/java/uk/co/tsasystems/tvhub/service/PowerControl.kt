@@ -31,15 +31,17 @@ object PowerControl {
     fun turnOn(context: Context) {
         val pm = context.getSystemService(PowerManager::class.java) ?: return
         if (pm.isInteractive) return
-        // A full wake lock with ACQUIRE_CAUSES_WAKEUP turns the screen on, which wakes the TV over CEC.
-        val wl = pm.newWakeLock(
-            PowerManager.FULL_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE,
-            "tvhub:power-on",
-        )
-        wl.acquire(5_000)
-        val allowed = canTurnScreenOn(context)
-        Log.i(TAG, "Waking the screen (turn-screen-on permission: $allowed)")
-        // If the wake lock didn't do it (Android 14+ without the permission), try the activity way.
+        // A rejected wake lock must not prevent the activity fallback.
+        val attempted = try {
+            pm.newWakeLock(
+                PowerManager.FULL_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE,
+                "tvhub:power-on",
+            ).acquire(5_000)
+            true
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Screen wake lock denied", e)
+            false
+        }
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
             if (!pm.isInteractive) {
                 Log.i(TAG, "Still asleep: trying the wake screen")
@@ -49,15 +51,17 @@ object PowerControl {
                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_NO_ANIMATION),
                 )
             }
-        }, 1200)
+        }, if (attempted && canTurnScreenOn(context)) 1200L else 0L)
     }
 
-    /** Android 14+: whether the app may turn the screen on (granted with ADB; see the Update script). */
+    /** The special access screen is optional on Android TV builds. */
     fun canTurnScreenOn(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < 34) return true
         val ops = context.getSystemService(android.app.AppOpsManager::class.java) ?: return false
-        return ops.unsafeCheckOpNoThrow("android:turn_screen_on", android.os.Process.myUid(), context.packageName) ==
-            android.app.AppOpsManager.MODE_ALLOWED
+        return runCatching {
+            ops.unsafeCheckOpNoThrow("android:turn_screen_on", android.os.Process.myUid(), context.packageName) ==
+                android.app.AppOpsManager.MODE_ALLOWED
+        }.getOrDefault(false)
     }
 
     /** Turns the TV on if it's asleep, otherwise off. */

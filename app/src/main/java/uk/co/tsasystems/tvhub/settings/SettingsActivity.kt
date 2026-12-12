@@ -1,7 +1,6 @@
 package uk.co.tsasystems.tvhub.settings
 
 import android.app.Activity
-import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
@@ -46,7 +45,6 @@ class SettingsActivity : Activity() {
         Field(Prefs.SCREENSAVER_MODE, "Screensaver mode (clock/url/dashboard)", "clock"),
         Field(Prefs.SCREENSAVER_URL, "Screensaver URL or dashboard path", "https://... or /lovelace/xmas"),
         Field(Prefs.WEATHER_ENTITY, "Weather entity", "weather.home"),
-        Field(Prefs.HOME_OVERRIDE, "Catch the Home button (true/false)", "false"),
         Field(Prefs.INTEGRATION, "Home Assistant link (esphome / mqtt / both / none)", "esphome"),
         Field(Prefs.ADMIN_PORT, "Admin page port (0 = off)", "8124"),
     )
@@ -85,6 +83,7 @@ class SettingsActivity : Activity() {
             marginEnd = dp(8)
         })
         button("Save") { save() }
+        button("Permissions") { uk.co.tsasystems.tvhub.setup.SetupActivity.openPermissions(this) }
         button("Pair with phone") { PairActivity.open(this) }
         button("Run setup") { uk.co.tsasystems.tvhub.setup.SetupActivity.open(this) }
         button("Panel shortcut") {
@@ -106,8 +105,6 @@ class SettingsActivity : Activity() {
             MqttBridge.current?.publishDiscovery()
             Toast.makeText(this, "Discovery re-sent", Toast.LENGTH_SHORT).show()
         }
-        button("Home app settings") { openSettings(Settings.ACTION_HOME_SETTINGS) }
-        button("Accessibility") { uk.co.tsasystems.tvhub.setup.Permissions.requestAccessibility(this) }
         column.addView(android.widget.HorizontalScrollView(this).apply { addView(buttons) })
 
         for (f in fields) {
@@ -152,14 +149,6 @@ class SettingsActivity : Activity() {
         refreshStatus()
     }
 
-    private fun openSettings(action: String) {
-        try {
-            startActivity(Intent(action))
-        } catch (e: Exception) {
-            Toast.makeText(this, "Not available on this TV - use scripts/setup-tv.sh", Toast.LENGTH_LONG).show()
-        }
-    }
-
     private fun refreshStatus() {
         fun mark(ok: Boolean) = if (ok) "✓" else "✗"
         status.text = listOf(
@@ -168,7 +157,7 @@ class SettingsActivity : Activity() {
             "${mark(Prefs.adminPort > 0)} Admin page: http://${Net.localIp(this) ?: "<tv-ip>"}:${Prefs.adminPort}",
             "${mark(DeviceState.mqttConnected.value)} MQTT (tvhub/${Prefs.nodeId})",
             "${mark(DeviceState.accessibilityActive.value)} Accessibility service",
-            "${mark(Settings.canDrawOverlays(this))} Overlay permission",
+            "${mark(Settings.canDrawOverlays(this) || DeviceState.accessibilityActive.value)} Pop-ups",
         ).joinToString("     ")
     }
 

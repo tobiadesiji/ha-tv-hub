@@ -30,6 +30,8 @@ def result(cmd):
     kind = cmd["type"]
     record(kind)
     now = int(time.time())
+    if kind == "config_entries/get" and cmd.get("domain") == "music_assistant":
+        return [dict(state="loaded", entry_id="sample")]
     if kind == "camera/stream":
         record("stream:" + cmd["entity_id"])
         return {"url": "/live.m3u8"}
@@ -66,10 +68,19 @@ async def serve(request):
         record("unexpected credentials")
         raise web.HTTPForbidden()
     record(path)
+    if path == "/api/template":
+        return web.json_response([["media_player.one", "First speaker"], ["media_player.two", "Second speaker"]])
+    if path == "/api/services/music_assistant/get_library":
+        data = await request.json()
+        items = [dict(uri="sample://album", name="Fixture album")] if data["media_type"] == "album" else []
+        return web.json_response(dict(service_response=dict(items=items)))
+    if path == "/api/services/music_assistant/play_media":
+        record("played:" + (await request.json())["entity_id"])
+        return web.json_response([])
     if path == "/api/states":
         return web.json_response(FEEDS)
     if path == "/layout":
-        return web.json_response(dict(theme="dusk", title="Living room", sections=["tiles", "apps", "dashboards"],
+        return web.json_response(dict(theme="dusk", title="Living room", sections=["tiles", "music", "apps", "dashboards"], music_player="media_player.one",
             tiles=[{"entity": "light.item"+str(i), "name": n} for i, n in enumerate(LIGHTS)]))
     if path.startswith("/api/frigate/frigate/recording/"):
         return web.FileResponse("test.mp4")
@@ -137,6 +148,49 @@ def expect(prefix, count=1):
     raise AssertionError("Missing " + prefix)
 
 
+def check_speakers():
+    expect("/api/services/music_assistant/get_library")
+    for _ in range(5):
+        nodes = dump()
+        if any("Open Music Assistant" in n[0] and n[3] for n in nodes):
+            break
+        key("DPAD_DOWN")
+    else:
+        raise AssertionError(f"Cannot reach Music Assistant: {nodes}")
+    key("DPAD_RIGHT")
+    adb("shell", "input", "keyevent", "--longpress", "KEYCODE_DPAD_CENTER")
+    time.sleep(2)
+    capture("speakers")
+    assert any("Second speaker" in n[0] for n in dump())
+    assert not any(x.startswith("played:") for x in CALLS)
+    activate("Second speaker")
+    expect("played:media_player.two")
+    assert [x for x in CALLS if x.startswith("played:")] == ["played:media_player.two"]
+    key("DPAD_UP")
+    key("DPAD_UP")
+
+
+def check_permissions():
+    activate("Settings")
+    activate("Permissions")
+    found = set()
+    for _ in range(13):
+        nodes = dump()
+        focused = next((n[0] for n in nodes if n[3]), "")
+        print("Permission focus", focused, flush=True)
+        for label in ("Accessibility service", "Home button", "Notification access", "App notifications", "Turn the TV on"):
+            if label in focused:
+                found.add(label)
+        if "App notifications" in focused:
+            capture("notifications")
+        if "Turn the TV on" in focused:
+            break
+        key("DPAD_DOWN")
+    assert len(found) == 5, found
+    key("BACK")
+    key("BACK")
+
+
 def exercise(apk):
     try:
         adb("shell", "input", "keyevent", "82")
@@ -159,6 +213,7 @@ def exercise(apk):
         expect("subscribe_entities")
         time.sleep(3)
         capture("launcher")
+        check_speakers()
         activate("Cameras")
         expect("/live0.ts", 2)
         activate("4 views")
@@ -183,6 +238,7 @@ def exercise(apk):
         key("BACK")
         time.sleep(1)
         assert any("Cameras" in n[0] for n in dump())
+        check_permissions()
         assert "unexpected credentials" not in CALLS
         print("TV smoke test passed", flush=True)
     finally:
@@ -199,7 +255,7 @@ async def main():
     encode("-i", "test.mp4", "-c", "copy", "-f", "hls", "-hls_time", "10", "live.m3u8")
     encode("-i", "test.mp4", "-frames:v", "1", "poster.jpg")
     app = web.Application()
-    app.router.add_get("/{path:.*}", serve)
+    app.router.add_route("*", "/{path:.*}", serve)
     runner = web.AppRunner(app)
     await runner.setup()
     await web.TCPSite(runner, "127.0.0.1", 8123).start()

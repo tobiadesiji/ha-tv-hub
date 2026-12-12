@@ -192,13 +192,13 @@ jobs:
           mkdir -p tv-results
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
-          sdkmanager "platform-tools" "emulator" "system-images;android-33;default;x86_64" >/dev/null
+          sdkmanager "platform-tools" "emulator" "system-images;android-34;default;x86_64" >/dev/null
           export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
           export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
           mkdir -p "$ANDROID_AVD_HOME"
-          avdmanager create avd --force --name hub --device pixel_2 --path "$ANDROID_AVD_HOME/hub.avd" --package "system-images;android-33;default;x86_64" <<<no
+          avdmanager create avd --force --name hub --device pixel_2 --path "$ANDROID_AVD_HOME/hub.avd" --package "system-images;android-34;default;x86_64" <<<no
           test -s "$ANDROID_AVD_HOME/hub.avd/config.ini"
-          printf 'avd.ini.encoding=UTF-8\npath=%s/hub.avd\ntarget=android-33\n' "$ANDROID_AVD_HOME" >"$ANDROID_AVD_HOME/hub.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/hub.avd\ntarget=android-34\n' "$ANDROID_AVD_HOME" >"$ANDROID_AVD_HOME/hub.ini"
           emulator -list-avds | grep -x hub
           adb start-server
           emulator -avd hub -no-boot-anim -no-snapshot -no-window -no-audio -gpu swiftshader -memory 3072 -cores 2 -skin 1280x720 -dpi-device 213 >tv-results/emulator.log 2>&1 &
