@@ -29,13 +29,18 @@ object PairingState {
  *
  * Every request must carry the one-time [code] shown in the QR code.
  */
-class PairServer(port: Int, private val selfBase: String, private val code: String) : NanoHTTPD(port) {
+class PairServer(
+    port: Int,
+    private val selfBase: String,
+    private val code: String,
+    private val addresses: () -> List<String>,
+) : NanoHTTPD(port) {
 
     companion object {
         private const val TAG = "PairServer"
     }
 
-    val attempt = PairAttempt()
+    val attempt = PairAttempt { android.os.SystemClock.elapsedRealtime() }
     val confirmation = MutableStateFlow<PairAttempt.Login?>(null)
     private val expiresAt = android.os.SystemClock.elapsedRealtime() + 600_000L
     private val clientId get() = "$selfBase/"
@@ -80,6 +85,10 @@ class PairServer(port: Int, private val selfBase: String, private val code: Stri
     private fun home(): Response {
         PairingState.status.value = "Phone connected - sign in to Home Assistant on your phone"
         val signedIn = Prefs.haToken.isNotBlank()
+        val suggestions = addresses().joinToString("") { address ->
+            """<button class="nearby" type="button" onclick="this.form.elements.ha_url.value=this.textContent">""" +
+                esc(address) + "</button>"
+        }
         return page(
             "Connect ${esc(Prefs.deviceName)}",
             """
@@ -87,7 +96,8 @@ class PairServer(port: Int, private val selfBase: String, private val code: Stri
                which you can revoke later from your HA profile (Security &rarr; Long-lived access tokens).</p>
             <form method="get" action="/start">
               <input type="hidden" name="code" value="$code">
-              <label>Home Assistant address (as the TV reaches it)</label>
+              ${if (suggestions.isBlank()) "" else "<p>Found nearby · select only your own server</p>" + suggestions}
+              <label>Check or enter your Home Assistant address</label>
               <input name="ha_url" value="${esc(Prefs.haUrl.ifBlank { "http://homeassistant.local:8123" })}" inputmode="url" autocapitalize="off">
               <button type="submit">Sign in with Home Assistant</button>
             </form>
@@ -124,8 +134,8 @@ class PairServer(port: Int, private val selfBase: String, private val code: Stri
         if (p["skip"] != "1") {
             val authCode = p["code"] ?: ""
             require(authCode.isNotBlank()) { "Home Assistant didn't send a sign-in code. Try again." }
-            PairingState.status.value = "Creating this TV's access token…"
             val login = attempt.claim(p["state"].orEmpty())
+            PairingState.status.value = "Creating this TV's access token…"
             val token = createToken(authCode, login.server)
             attempt.finish(login) {
                 val oldServer = Prefs.haUrl
@@ -248,12 +258,14 @@ class PairServer(port: Int, private val selfBase: String, private val code: Stri
           label{display:block;margin:16px 0 6px;font-size:14px;color:#a9b6c9}
           input{width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #2a3a55;background:#121d31;color:#fff;font-size:16px}
           button{margin-top:22px;width:100%;padding:14px;border:0;border-radius:12px;background:#5ac8fa;color:#08111f;font-size:17px;font-weight:600}
+          .nearby{margin:0 0 6px;background:#233956;color:white;overflow-wrap:anywhere}
           a{color:#5ac8fa} .muted{color:#8796ad;font-size:14px}
           .brand{color:#5ac8fa;font-weight:600;letter-spacing:.02em}
         </style></head>
         <body><main><div class="brand">HA TV Hub</div><h1>$title</h1>$body</main></body></html>
         """.trimIndent(),
     ).apply {
+        addHeader("X-Frame-Options", "DENY")
         addHeader("Cache-Control", "no-store")
         addHeader("Referrer-Policy", "no-referrer")
     }

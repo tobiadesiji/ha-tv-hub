@@ -48,7 +48,10 @@ object QuickControls {
             host is Activity -> WindowManager.LayoutParams.TYPE_APPLICATION_PANEL
             host is HubAccessibilityService -> WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
             Settings.canDrawOverlays(host) -> WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else -> return
+            else -> {
+                android.widget.Toast.makeText(host, "Open HA TV Hub → Quick controls", android.widget.Toast.LENGTH_SHORT).show()
+                return
+            }
         }
         val next = Panel(host)
         panel = next

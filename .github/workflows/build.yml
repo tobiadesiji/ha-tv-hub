@@ -65,8 +65,8 @@ jobs:
             echo "TVHUB_KEYSTORE_PATH=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
             echo "SIGNED_WITH=release" >> "$GITHUB_ENV"
             echo "Signing with the release key."
-          elif [ "$CHANNEL" = "stable" ]; then
-            echo "::error::Stable releases need the release key. Run scripts/create-release-key.command first."
+          elif [ "$CHANNEL" = "stable" ] || [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            echo "::error::Published builds require the release key. Check the TVHUB signing secrets."
             exit 1
           else
             echo "SIGNED_WITH=dev" >> "$GITHUB_ENV"

@@ -118,6 +118,8 @@ class LauncherActivity : ComponentActivity() {
                     },
                     onDashboard = { path -> WebActivity.open(this, Prefs.haUrl + path) },
                     onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
+                    onQuickControls = { uk.co.tsasystems.tvhub.overlay.QuickControls.toggle(this) },
+                    onRoomSetup = { uk.co.tsasystems.tvhub.setup.SetupActivity.open(this) },
                     onSystemSettings = {
                         CommandRouter.startActivity(this, Intent(Settings.ACTION_SETTINGS))
                     },

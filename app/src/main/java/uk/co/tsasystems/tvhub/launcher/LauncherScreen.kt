@@ -203,6 +203,8 @@ fun LauncherScreen(
     onDashboard: (String) -> Unit,
     onSettings: () -> Unit,
     onSystemSettings: () -> Unit,
+    onQuickControls: () -> Unit,
+    onRoomSetup: () -> Unit,
     onToggleFavourite: (String) -> Unit,
     onMoveFavourite: (String, Int) -> Unit,
     onSetHidden: (String, Boolean) -> Unit,
@@ -216,7 +218,6 @@ fun LauncherScreen(
     val pinned = config.pinnedApps.mapNotNull { p -> visibleApps.firstOrNull { it.packageName == p } }
     val others = visibleApps.filter { it.packageName !in config.pinnedApps }
     val sections = config.sections
-    val activity = LocalContext.current as android.app.Activity
 
     var detailTile by remember { mutableStateOf<HaTile?>(null) }
     var ambient by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -271,9 +272,13 @@ fun LauncherScreen(
         }
     } ?: "system"
 
+    // Do not steal focus again when music or newly installed apps arrive.
+    var initialFocusSet by remember { mutableStateOf(false) }
     LaunchedEffect(focusSection, apps.size) {
-        delay(150)
-        runCatching { firstFocus.requestFocus() }
+        if (!initialFocusSet) {
+            delay(150)
+            runCatching { firstFocus.requestFocus() }.onSuccess { initialFocusSet = true }
+        }
     }
 
     fun Modifier.initialFocus(section: String, index: Int) =
@@ -300,7 +305,7 @@ fun LauncherScreen(
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Surface(
-                        onClick = { uk.co.tsasystems.tvhub.overlay.QuickControls.toggle(activity) },
+                        onClick = onQuickControls,
                         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(28.dp)),
                         colors = surfaceColors(theme), border = surfaceBorder(theme),
                     ) {
@@ -311,7 +316,7 @@ fun LauncherScreen(
                         }
                     }
                     Surface(
-                        onClick = { uk.co.tsasystems.tvhub.setup.SetupActivity.open(activity) },
+                        onClick = onRoomSetup,
                         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(28.dp)),
                         colors = surfaceColors(theme), border = surfaceBorder(theme),
                     ) {

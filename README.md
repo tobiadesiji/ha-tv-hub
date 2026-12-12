@@ -2,19 +2,18 @@
 
 # HA TV Hub
 
-An Android TV / Google TV app that makes the TV a first-class Home Assistant device. It works as a
-**home screen (launcher)** built from Home Assistant, shows **pop-ups and live camera
-picture-in-picture over whatever is playing**, runs a **screensaver**, and exposes the TV to Home
-Assistant as an **MQTT device** for automations and dashboards.
+HA TV Hub is a free, open-source app for Android TV and Google TV. Launch your favourite
+apps, adjust the lights and preview a camera with the TV remote. Use it as an ordinary TV app
+or choose to make it your home screen. Every feature is free, including use on multiple TVs.
 
-Think of it as Kiosk Satellite for the TV in the corner: built for a remote, not a touchscreen.
+[Set up with a phone](#install) · [Quick controls](#quick-controls) · [Try the pilot checklist](docs/tv-pilot.md)
 
 > **Unofficial.** HA TV Hub is a community app for Home Assistant. It is not affiliated with or endorsed
 > by Home Assistant or the Open Home Foundation.
 
 ## What you get in Home Assistant
 
-Each TV appears in Home Assistant as its own device, in one of two ways (setting `integration`):
+To add each TV as a device in Home Assistant, choose one of two integrations (setting `integration`):
 
 - **ESPHome (default, recommended):** the app speaks the ESPHome native API on port 6053 and announces
   itself over mDNS, so Home Assistant's built-in ESPHome integration discovers it under
@@ -110,41 +109,48 @@ refreshes every 10 minutes.
 
 ## Install
 
-1. **Get the APK** from the [latest release](../../releases/latest) (Stable), or the rolling
-   [Beta](../../releases/tag/dev). With [Obtainium](https://github.com/ImranR98/Obtainium) on a phone you
-   can track this repository; on the TV, the app updates itself (see *Updates*).
-2. **Turn on ADB on the TV**: Settings → System → About → click *Android TV OS build* 7 times, then
-   Settings → System → Developer options → *USB debugging* (and *Wireless debugging* on newer Google TV).
-3. **Run the setup script** from a computer on the same network (needs `adb`):
+The steps below describe this branch. Check the release notes for the features in the published
+[GitHub beta](../../releases/tag/dev). Google Play distribution is in preparation.
 
-   ```bash
-   export TVHUB_HA_URL=http://192.168.1.128:8123
-   export TVHUB_HA_TOKEN=eyJ...            # HA profile → Security → Long-lived access tokens
-   export TVHUB_MQTT_USER=tvhub TVHUB_MQTT_PASS=...
-   export TVHUB_DEVICE_NAME="Living Room TV" TVHUB_NODE_ID=living_room_tv
-   export TVHUB_WEATHER_ENTITY=weather.home
-   scripts/setup-tv.sh 192.168.1.50 ha-tv-hub-0.1.0.apk
-   ```
+1. On a TV that allows APK installation, download the release-signed APK using the TV browser or
+   transfer the file from your phone. Use the TV's file manager to open it. If prompted, allow
+   installation for that source and switch that permission off afterwards. Only install builds from
+   a source you trust. No computer, developer mode or ADB is needed for basic use.
+2. Open **HA TV Hub**. Choose **Use apps only** to try the launcher, or select **Pair with phone**.
+   Keep the TV and phone on the same trusted network. Scan the QR code within ten minutes.
+3. Choose your own server from the nearby suggestions or enter it manually. Use an address both devices can reach, including
+   the scheme and port. Check that the address on the TV matches, select **Connect**, then complete
+   Home Assistant sign-in on the phone. The TV creates a long-lived token you can revoke under your
+   Home Assistant profile's **Security** section.
+4. Choose **Finish without remote control** to use the launcher, dashboards and room controls.
+   For control in the other direction, choose ESPHome and accept the discovered TV in Home Assistant.
+   MQTT is available if you already use a broker. You can change this later on the admin page.
+5. Choose a room to preview and add up to eight supported controls and its cameras, or skip this step.
+   Your existing tiles stay in place. Select **Open hub**. Try a light with OK and hold OK on an app
+   to add it to Favourites. Back exits ordinary app mode.
 
-   The script installs the app, grants the permissions Google TV has no screen for (overlays, usage
-   access), turns on the accessibility service, sets the screensaver, makes the app the home app and
-   sends your settings.
+Use **Room setup** or **Settings → Run setup** to return to these steps. Use **Settings → Pair with
+phone** to change the Home Assistant server. Review the saved layout and revoke old tokens if you
+change accounts or servers. Optional features can be enabled at the end of setup.
 
-4. Accept the debugging prompt on the TV if it appears.
-5. **Pair with your phone.** The TV shows a QR code. Scan it, sign in to Home Assistant on your phone
-   (HA's own login page, so your password manager and MFA work), then enter the MQTT login on the same
-   page. The TV creates its own long-lived token named `HA TV Hub · <TV name> · <date>`, which you can
-   revoke from your HA profile (Security). Re-open pairing any time from TV Hub settings, or send the
-   `pair` command.
+### Quick controls
 
-You can still pass `TVHUB_HA_TOKEN` and the MQTT login to the setup script instead if you prefer.
+Open **Quick controls** in the launcher with no special access. The panel uses the launcher's
+supported tiles. Press OK to operate a control, use Left and Right on a dimmable light or thermostat,
+or select a camera for a muted preview. Back closes the panel.
 
-On a new install the TV opens a **setup wizard**: sign in with your phone, add the TV in Home
-Assistant (it shows when Home Assistant has connected and whether the link is encrypted), and turn on
-permissions one by one, each with what it unlocks and the ADB command for TVs that hide that setting.
-Reopen it any time from the admin page (Device → *Open setup on the TV*) or with the `setup` command.
+For use over another app, enable the optional accessibility service and choose a compatible colour
+or Menu key in **Settings → Panel shortcut**. The selected key will be used by the hub. Alternatively,
+grant **Display over other apps** if available and send `{"action":"quick_controls"}` through
+ESPHome or MQTT. Some remotes reserve keys and some TVs or video apps block overlays. In that case,
+open the panel from the launcher. Enabling the Home button override is a separate choice.
 
-To update over ADB and keep all settings: `scripts/update-tv.sh <tv-ip> [beta|stable|file.apk]`.
+### Advanced setup
+
+For managed TVs, [scripts/setup-tv.sh](scripts/setup-tv.sh) documents optional ADB provisioning,
+launcher overrides and permissions that some TVs omit from Settings. Review the changes before
+running it. To update an existing installation over ADB, use
+`scripts/update-tv.sh <tv-ip> [beta|stable|file.apk]`.
 
 ### Permissions, and what works without them
 
@@ -161,7 +167,7 @@ diagnostic sensor in Home Assistant show what's off.
 
 ## Updates
 
-The app checks GitHub every six hours. Choose the channel on the admin page (Device → Updates):
+The direct APK checks GitHub every six hours. Play builds leave updates to Google Play. Choose the channel on the admin page (Device → Updates):
 **Stable** follows published releases, **Beta** follows every change. Home Assistant shows an
 **App update** entity with an Install button, and the app can install updates by itself while the TV
 isn't in use. Downloads are only installed if their SHA-256 matches the release and they're signed
@@ -172,7 +178,7 @@ with the same key as the installed app.
 Google TV keeps the remote's **Home** button wired to its own launcher even when another app is set as
 the default. HA TV Hub handles this in two ways:
 
-- **Accessibility method (default, reversible):** the app's accessibility service catches Home and
+- **Accessibility method (opt in):** Enable Home button capture in Device settings. Then the app's accessibility service catches Home and
   opens HA TV Hub instead. Nothing on the TV is disabled. Turn it off with `home_override=false`.
 - **Disable the stock launcher (strongest):** `scripts/setup-tv.sh <ip> --disable-stock-launcher`.
   Undo with `--restore-stock-launcher`. Google TV updates have been known to re-enable or block
@@ -180,7 +186,7 @@ the default. HA TV Hub handles this in two ways:
 
 ## Controlling the TV from Home Assistant
 
-Copy [`homeassistant/tv_hub_package.yaml`](homeassistant/tv_hub_package.yaml) into your packages
+For MQTT, copy [`homeassistant/tv_hub_package.yaml`](homeassistant/tv_hub_package.yaml) into your packages
 folder (or paste the scripts into the script editor). It adds:
 
 - `script.tv_hub_notify`: pop-up with title, message, image and buttons
@@ -200,6 +206,12 @@ actions:
       duration: 60
 ```
 
+### Multiple TVs
+
+Start with the [two-room dashboard example](homeassistant/two-room-dashboard.yaml). Replace the example
+entity IDs and ESPHome action names with those from your own devices. This gives you a shared view of
+each screen, volume and controls. Layouts still belong to individual TVs.
+
 ### JSON commands
 
 Publish to `tvhub/<tv>/cmd`:
@@ -208,6 +220,7 @@ Publish to `tvhub/<tv>/cmd`:
 |---|---|
 | `notify` | `title`, `message`, `duration` (s, 0 = until closed), `position` (`top_left` … `bottom_right`, `center`), `image` (URL or HA path), `actions` (`[{id, title, command?}]`), `tag`, `width` |
 | `camera` | `stream` (go2rtc name) or `url` (rtsp/HLS), `title`, `duration`, `size` (`small`/`medium`/`large`/`full`), `position`, `audio` |
+| `quick_controls` | Toggle the sidebar on a supported TV |
 | `close_camera`, `close_notification`, `close_overlays` | – |
 | `launch_app` | `package` or `app` (label) |
 | `open_url` | `url` |
@@ -237,7 +250,7 @@ template in settings to use another host or an HLS URL.
 Every TV serves its own admin page at `http://<tv-ip>:8124`. The ESPHome device page in Home
 Assistant links to it (**Visit**), and the TV's IP is shown as the **Admin page** diagnostic sensor.
 Sign in with a Home Assistant **administrator** account, on HA's own login page; there's no separate
-password. Signing in on a TV that has no HA token yet also creates its token.
+password. Pair on the TV before using the admin page.
 
 - **Now:** live view of the TV screen (Android 11+; DRM video shows black), a remote (D-pad, back,
   home, playback, volume, typing into search boxes; your keyboard's arrow keys work too), apps to
@@ -249,7 +262,9 @@ password. Signing in on a TV that has no HA token yet also creates its token.
   off), MQTT broker, permissions, pairing code, and settings backup/restore between TVs.
 - **Logs:** the app's recent log, with a filter.
 
-Sessions last 30 days (signed cookie). The page is plain HTTP for use on your home network.
+Sessions last up to eight hours. Signing out or pairing again invalidates all admin sessions on
+that TV. Pairing and administration use local HTTP. Only use them on a trusted network, keep their
+ports private and set the admin port to 0 to disable the page.
 
 ## Home screen layout
 
@@ -298,6 +313,8 @@ playlists and radio) and a card that opens Music Assistant full screen. OK plays
 the admin page, or on this TV; hold OK to pick a speaker.
 
 ### The TV as a speaker (Sendspin)
+
+New installations require pairing before playback by default. The admin page offers an explicit option to allow unpaired playback. Existing installations keep their setting.
 
 The TV is a [Sendspin](https://www.sendspin-audio.com/) player, the protocol Music Assistant uses for
 its own speakers. The TV finds Music Assistant (2.10.7 or newer) on the network and connects to it,
@@ -362,11 +379,11 @@ an `assist_satellite` entity, a *Talk to Assist* button and a *Wake word* switch
 - **Custom wake words.** Put a microWakeWord v2 model (`.json` + `.tflite`) in HA's
   `config/custom_wake_words` folder and reload the TV's ESPHome integration: it appears in the wake word
   lists, and the TV downloads it (checked against HA's SHA-256) when you choose it.
-- **Push-to-talk** for TVs without one: the Talk button on the admin page, the HA button entity, the
-  `listen` action, or (optional) the remote's voice button when the accessibility service is on.
+- **Push-to-talk** requires a microphone Android makes available to the app. Use the Talk button on the admin page, the HA button entity, the
+  `voice_talk` JSON action, or (optional) the remote's voice button when the accessibility service is on.
 - Replies play on the TV and duck whatever is playing; follow-up questions are listened for
   automatically. `assist_satellite.announce` and `assist_satellite.start_conversation` speak on the TV.
-- The installer grants the microphone (`RECORD_AUDIO`). If Google's own hands-free listening is on, it
+- Choose Optional features in setup to grant microphone access (`RECORD_AUDIO`). If Google's own hands-free listening is on, it
   may compete for the mic: turn it off under Settings → Privacy → Google Assistant if the wake word
   doesn't respond.
 
@@ -376,7 +393,7 @@ feature front end is TensorFlow's microfrontend (Apache 2.0) with KISS FFT (BSD)
 ## Building
 
 ```bash
-./gradlew assembleRelease   # JDK 17, Android SDK 35, NDK + CMake 3.22.1
+./gradlew testReleaseUnitTest assembleRelease bundlePlay   # JDK 17, Android SDK 35, NDK + CMake 3.22.1
 ```
 
 CI builds and tests every push. Pushes to `main` publish the **Beta** build (the rolling
@@ -386,9 +403,10 @@ betas. Version codes come from the commit count, so every build sorts after the 
 
 Published builds are signed with the release key from the `TVHUB_KEYSTORE_BASE64`,
 `TVHUB_KEYSTORE_PASSWORD`, `TVHUB_KEY_ALIAS` and `TVHUB_KEY_PASSWORD` secrets
-(`scripts/create-release-key.command` makes the key on a Mac and adds them). Until those exist, and for
-pull requests, builds use `app/dev-signing.jks`, a key that is public on purpose. CI also checks that
-every 64-bit native library is aligned for 16 KB memory pages.
+(`scripts/create-release-key.command` makes the key on a Mac and adds them). Publishing fails if the key is missing. Pull requests use a public development key.
+Use those artefacts only on test devices with test accounts. They may be incompatible with an installed
+release. The Play bundle is built separately without the GitHub installer. CI checks the Play manifest
+and installer class, plus 16 KB alignment of the APK's 64-bit native libraries. Upload to Play is manual.
 
 ## Notes and limits
 
@@ -402,9 +420,12 @@ every 64-bit native library is aligned for 16 KB memory pages.
 
 ## Roadmap
 
-- App allow/block lists with schedules (replacing HA-side "YouTube lock" automations)
-- Bedtime mode: sleep timer with an on-screen countdown
-- Privileged actions (any key press, force-stop) through Shizuku or local ADB
+- Verify the [TV pilot](docs/tv-pilot.md) across brands and remotes.
+- Add native Frigate history, recordings and adaptive camera grids.
+- Validate Assist and Sendspin with different microphones and speakers.
+- Add household profiles, schedules and parental controls within the hub.
+- Extend the Home Assistant dashboard with shared layouts, per-TV overrides and rollback.
+- Complete Play declarations, device testing, community documentation and release review.
 
 ## Licence
 

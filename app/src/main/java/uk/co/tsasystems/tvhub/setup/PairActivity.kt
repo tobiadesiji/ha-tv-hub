@@ -37,10 +37,16 @@ class PairActivity : ComponentActivity() {
         private const val TAG = "PairActivity"
         private const val PORT = 8765
 
-        fun open(context: Context) = CommandRouter.startActivity(context, Intent(context, PairActivity::class.java))
+        fun open(context: Context) {
+            val intent = Intent(context, PairActivity::class.java)
+            if (context is android.app.Activity) context.startActivity(intent)
+            else CommandRouter.startActivity(context, intent)
+        }
     }
 
     private var server: PairServer? = null
+    private var discovery: HaDiscovery? = null
+    private var retryJob: kotlinx.coroutines.Job? = null
     private var confirmJob: kotlinx.coroutines.Job? = null
     private var dialog: android.app.AlertDialog? = null
     private lateinit var qr: ImageView
@@ -113,9 +119,12 @@ class PairActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        retryJob?.cancel()
         confirmJob?.cancel()
         dialog?.dismiss()
         dialog = null
+        discovery?.stop()
+        discovery = null
         server?.attempt?.close()
         server?.stop()
         server = null
@@ -123,19 +132,28 @@ class PairActivity : ComponentActivity() {
     }
 
     private fun startServer() {
+        qr.setImageDrawable(null)
+        urlText.text = ""
         val ip = localIp()
         if (ip == null) {
             PairingState.status.value = "The TV isn't on a network - check Wi-Fi or Ethernet"
+            retryJob = lifecycleScope.launch {
+                delay(3000)
+                startServer()
+            }
             return
         }
         val code = UUID.randomUUID().toString()
+        val nearby = HaDiscovery(applicationContext)
+        discovery = nearby
+        nearby.start()
         PairingState.done.value = false
         PairingState.status.value = "Waiting for your phone…"
 
         for (port in PORT..PORT + 5) {
             try {
                 val base = "http://$ip:$port"
-                val s = PairServer(port, base, code)
+                val s = PairServer(port, base, code, nearby::addresses)
                 s.start(10_000, false)
                 server = s
                 confirmJob = lifecycleScope.launch {

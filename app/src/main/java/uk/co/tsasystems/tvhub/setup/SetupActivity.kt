@@ -74,7 +74,9 @@ class SetupActivity : ComponentActivity() {
         fun needed(): Boolean = Prefs.getRaw(DONE) != "1"
 
         fun open(context: Context) {
-            context.startActivity(Intent(context, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            val intent = Intent(context, SetupActivity::class.java)
+            if (context !is android.app.Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
         }
     }
 
@@ -94,6 +96,8 @@ class SetupActivity : ComponentActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         @Suppress("DEPRECATION")
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 41 && grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            uk.co.tsasystems.tvhub.service.HubService.enableMicrophone(this)
         tick++
     }
 
