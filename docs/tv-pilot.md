@@ -38,6 +38,31 @@ tokens, QR codes, camera images, audio, personal addresses and raw configuration
 - [ ] With ESPHome enabled, add both TVs in Home Assistant. Try the two-room dashboard. Verify
   each button affects only its room, then disconnect one TV and repeat on the other.
 
+## Launcher and Frigate
+
+- [ ] Confirm a clean installation uses Dusk and an upgraded TV keeps the saved theme. Try a custom
+  wallpaper, a long room name and a weather entity. Disable dashboards and confirm Settings stays reachable.
+- [ ] Compare a normal Home Assistant camera and a renamed Frigate camera. Both should appear in Live.
+  Only Frigate cameras with instance metadata should be offered for history.
+- [ ] On a limited device, try one, two and four live streams. Check whether low-bitrate options exist.
+  Expand one view, press Back, then interrupt the stream. Confirm fallback stills are clearly labelled.
+  Check the TV releases players when you leave and other apps can still play video.
+- [ ] Compare a known front-door event against Frigate, including time zone and object label. Filter
+  by camera and type. Open a snapshot, play a clip, seek, switch to live and return to the same event.
+  Repeat with an image-only event and one whose clip has expired. Try a second Frigate instance if available.
+- [ ] Select an hour with gaps. Compare the marked windows against retained recordings. Test playback,
+  seeking, earlier and later hours, a midnight boundary and a daylight-saving transition if available.
+- [ ] Check a restricted account. Verify which feeds and history the integration actually permits
+  before allowing household access. Do not treat the current launcher as a parental control.
+
+### Optional emulator check for contributors
+
+Include [tv-smoke] in a pull request description before pushing to run the disposable Android
+emulator check after the build. The runner uses a landscape Android 13 image, a local HA protocol
+fixture and generated test patterns. The test injects fixture settings over ADB and simulates D-pad
+input. Never run this script against a household TV. It exercises interface navigation and media
+requests. Verify actual picture quality, audio and permissions separately on a physical device.
+
 ## Voice and music
 
 - [ ] Enable microphone access with ESPHome paired. Try push-to-talk, then wake words from near

@@ -193,13 +193,25 @@ jobs:
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
           sdkmanager "platform-tools" "emulator" "system-images;android-33;default;x86_64" >/dev/null
-          echo no | avdmanager create avd --force --name hub --package "system-images;android-33;default;x86_64"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd --force --name hub --device pixel_2 --path "$ANDROID_AVD_HOME/hub.avd" --package "system-images;android-33;default;x86_64" <<<no
+          test -s "$ANDROID_AVD_HOME/hub.avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/hub.avd\ntarget=android-33\n' "$ANDROID_AVD_HOME" >"$ANDROID_AVD_HOME/hub.ini"
+          emulator -list-avds | grep -x hub
           adb start-server
           emulator -avd hub -no-boot-anim -no-snapshot -no-window -no-audio -gpu swiftshader -memory 3072 -cores 2 -skin 1280x720 -dpi-device 213 >tv-results/emulator.log 2>&1 &
-          trap 'adb logcat -d -b crash >tv-results/crashes.txt || true; adb emu kill || true' EXIT
+          emulator_pid=$!
+          trap 'tail -40 tv-results/emulator.log; timeout 5 adb logcat -d -b crash >tv-results/crashes.txt || true; timeout 5 adb emu kill || true' EXIT
           python3 -m venv /tmp/hub-test
           /tmp/hub-test/bin/pip install -q aiohttp imageio-ffmpeg
-          timeout 240 bash -c 'adb wait-for-device; until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          for attempt in {1..60}; do
+            kill -0 "$emulator_pid" || exit 1
+            if timeout 3 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
+            sleep 2
+          done
+          timeout 5 adb shell getprop sys.boot_completed | grep -q 1
           /tmp/hub-test/bin/python scripts/tv-smoke.py build-apk/*.apk
       - uses: actions/upload-artifact@v4
         if: always()

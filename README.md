@@ -145,6 +145,36 @@ grant **Display over other apps** if available and send `{"action":"quick_contro
 ESPHome or MQTT. Some remotes reserve keys and some TVs or video apps block overlays. In that case,
 open the panel from the launcher. Enabling the Home button override is a separate choice.
 
+### Cameras and Frigate
+
+Open **Cameras** from the launcher after pairing. The TV reads the camera entities available to its
+Home Assistant account. Cameras from the selected room appear first. Video loads only when the screen
+is opened. The app keeps camera images in memory and marks the camera window as secure.
+
+| View | TV remote controls |
+| --- | --- |
+| Live | Pick the starting camera and a single, two- or four-view layout. OK expands a feed and Back returns to the grid. Live previews are muted. |
+| Events | Filter by camera, time range and object. Focus an event and press OK to play its clip or open the available picture. Use Up to open the snapshot or jump to live. |
+| Recordings | Choose a camera, local date and hour. The coloured bar shows retained footage. Select a section to play, use the player controls to seek, then press Back to return. |
+
+For **Live**, enable streaming for the relevant Home Assistant camera entities. The TV requests
+Home Assistant HLS streams. In a grid it asks for lower bitrates when available. If the device
+cannot decode a stream or the stream stalls, a labelled still refreshes about every six seconds
+when snapshots are available. Try a smaller layout or Refresh to reopen streams.
+
+For **Events** and **Recordings**, use the [Frigate integration for Home Assistant](https://github.com/blakeblackshear/frigate-hass-integration)
+with its camera entities enabled. The TV reads the integration's camera and instance names and uses
+its read-only WebSocket commands and authenticated media proxy. It needs no separate Frigate password.
+If the history tabs are empty, verify that the same account can access that camera in Home Assistant,
+the integration supports the history commands and Frigate still has footage. No extra public port is needed.
+
+Events load in groups of up to 60 for one Frigate instance at a time. Choose a camera to change
+instances. The object list includes common labels and those returned by the current search.
+An event clip includes up to five seconds either side and is capped at five minutes. For longer
+events, use Recordings. The timeline covers today and the 30 preceding dates in the TV's time zone.
+Each playback request spans up to five minutes of retained footage. Gaps are left blank.
+The TV cannot recover media that has expired or was never recorded.
+
 ### Advanced setup
 
 For managed TVs, [scripts/setup-tv.sh](scripts/setup-tv.sh) documents optional ADB provisioning,
@@ -357,7 +387,12 @@ Set it up on the admin page's **Screensaver** tab:
 
 ## Themes
 
-The **Home screen** tab picks a theme: Classic, Glass (frosted cards over a blurred wallpaper),
+New installations use **Dusk**, a mountain landscape drawn on the TV. The header puts the clock,
+weather and media controls together. Medium app cards fit five across at the standard TV density.
+Existing installations keep their theme. Choose Dusk on the admin page under **Home screen** to try it.
+A custom wallpaper takes precedence over the landscape.
+
+Other options include Classic, Glass (frosted cards over a blurred wallpaper),
 Aurora, Minimal black or Seasonal (Christmas snow in December, Halloween in late October, Aurora the
 rest of the year). Add a wallpaper image, an accent colour and a card size, choose which sections show
 and in what order, and add at-a-glance chips. On the TV, hold OK on an app to favourite, move or hide
@@ -421,7 +456,7 @@ and installer class, plus 16 KB alignment of the APK's 64-bit native libraries. 
 ## Roadmap
 
 - Verify the [TV pilot](docs/tv-pilot.md) across brands and remotes.
-- Add native Frigate history, recordings and adaptive camera grids.
+- Validate native event history, recordings and camera grids on real Frigate installations.
 - Validate Assist and Sendspin with different microphones and speakers.
 - Add household profiles, schedules and parental controls within the hub.
 - Extend the Home Assistant dashboard with shared layouts, per-TV overrides and rollback.
