@@ -48,6 +48,12 @@
         android:usesCleartextTraffic="true"
         tools:targetApi="35">
 
+        <activity
+            android:name=".cameras.CamerasActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|uiMode"
+            android:exported="false"
+            android:screenOrientation="landscape" />
+
         <!-- Home screen / launcher -->
         <activity
             android:name=".launcher.LauncherActivity"

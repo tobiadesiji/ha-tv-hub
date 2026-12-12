@@ -205,6 +205,7 @@ fun LauncherScreen(
     onSystemSettings: () -> Unit,
     onQuickControls: () -> Unit,
     onRoomSetup: () -> Unit,
+    onCameras: () -> Unit,
     onToggleFavourite: (String) -> Unit,
     onMoveFavourite: (String, Int) -> Unit,
     onSetHidden: (String, Boolean) -> Unit,
@@ -314,6 +315,13 @@ fun LauncherScreen(
                             Spacer(Modifier.width(9.dp))
                             Text("Quick controls", fontSize = 17.sp)
                         }
+                    }
+                    if (Prefs.haConfigured) Surface(
+                        onClick = onCameras,
+                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(28.dp)),
+                        colors = surfaceColors(theme), border = surfaceBorder(theme),
+                    ) {
+                        Text("Cameras", Modifier.padding(horizontal = 20.dp, vertical = 10.dp), fontSize = 17.sp)
                     }
                     Surface(
                         onClick = onRoomSetup,
