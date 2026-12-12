@@ -228,7 +228,8 @@ fun LauncherScreen(
 
     var detailTile by remember { mutableStateOf<HaTile?>(null) }
     var ambient by remember { mutableStateOf<ImageBitmap?>(null) }
-    val nowPlaying by uk.co.tsasystems.tvhub.media.MediaWatcher.now.collectAsState()
+    // Only music playing on this TV or a speaker in its room, not every paused or remote session.
+    val nowPlaying by uk.co.tsasystems.tvhub.media.RoomPlayback.shown.collectAsState()
     val roomSummaries by RoomSummaries.summaries.collectAsState()
     val musicShelves by uk.co.tsasystems.tvhub.music.MusicAssistant.shelves.collectAsState()
     val musicOn = "music" in config.sections
@@ -535,7 +536,7 @@ internal suspend fun loadImage(url: String): ImageBitmap? = withContext(Dispatch
 // ------------------------------------------------------------------ header & glance
 
 @Composable
-private fun Hero(title: String, weather: EntityState?, np: uk.co.tsasystems.tvhub.media.NowPlaying, theme: HubTheme) {
+private fun Hero(title: String, weather: EntityState?, np: uk.co.tsasystems.tvhub.media.NowPlaying?, theme: HubTheme) {
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
             value = System.currentTimeMillis()
@@ -571,8 +572,7 @@ private fun Hero(title: String, weather: EntityState?, np: uk.co.tsasystems.tvhu
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(greeting, fontSize = 46.sp, lineHeight = 54.sp, letterSpacing = (-1.5).sp,
                 fontWeight = FontWeight.Medium, color = theme.text, maxLines = 1, modifier = Modifier.weight(1f))
-            if (np.state != uk.co.tsasystems.tvhub.media.NowPlaying.State.IDLE && np.title.isNotBlank())
-                NowPlayingCard(np, theme)
+            if (np != null) NowPlayingCard(np, theme)
         }
     }
 }

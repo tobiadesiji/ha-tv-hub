@@ -121,6 +121,7 @@ class HubService : LifecycleService() {
         startEspHome()
         uk.co.tsasystems.tvhub.voice.VoiceAssistant.init(applicationContext)
         startAdmin()
+        uk.co.tsasystems.tvhub.media.RoomPlayback.start(lifecycleScope, applicationContext)
 
         // Restart the bridge when connection settings change.
         lifecycleScope.launch {

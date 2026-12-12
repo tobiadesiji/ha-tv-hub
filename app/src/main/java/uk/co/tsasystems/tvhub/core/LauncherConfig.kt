@@ -36,6 +36,8 @@ data class RoomCard(val name: String, val area: String?, val image: String?, val
  */
 data class LauncherConfig(
     val title: String? = null,
+    /** The Home Assistant area this TV is in (set when a room is chosen during setup). */
+    val roomArea: String? = null,
     val theme: String = "classic",
     val wallpaper: String? = null,
     val accent: String? = null,
@@ -71,6 +73,7 @@ data class LauncherConfig(
             }
             return LauncherConfig(
                 title = o.optString("title").ifBlank { null },
+                roomArea = o.optString("room_area").ifBlank { null },
                 theme = o.optString("theme").ifBlank { "classic" },
                 wallpaper = o.optString("wallpaper").ifBlank { null },
                 accent = o.optString("accent").ifBlank { null },

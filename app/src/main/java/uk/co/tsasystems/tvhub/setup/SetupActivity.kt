@@ -231,13 +231,13 @@ private fun HomeAssistantStep(tick: Int, back: () -> Unit, next: () -> Unit) {
     }
 }
 
-private data class Room(val name: String, val ids: List<String>)
+private data class Room(val id: String, val name: String, val ids: List<String>)
 
 private suspend fun rooms(): List<Room>? = withContext(Dispatchers.IO) {
     val json = HaApi.templateBlocking("""
         {% set ns = namespace(items=[]) %}
         {% for id in areas() %}
-          {% set ns.items = ns.items + [dict(name=area_name(id), entities=area_entities(id) | list)] %}
+          {% set ns.items = ns.items + [dict(id=id, name=area_name(id), entities=area_entities(id) | list)] %}
         {% endfor %}
         {{ ns.items | tojson }}
     """.trimIndent()) ?: return@withContext null
@@ -247,7 +247,7 @@ private suspend fun rooms(): List<Room>? = withContext(Dispatchers.IO) {
         (0 until array.length()).map { i ->
             val row = array.getJSONObject(i)
             val entities = row.getJSONArray("entities")
-            Room(row.getString("name"), (0 until entities.length()).map { entities.getString(it) }
+            Room(row.optString("id"), row.getString("name"), (0 until entities.length()).map { entities.getString(it) }
                 .filter { it.substringBefore('.') in domains }
                 .sortedBy { domains.indexOf(it.substringBefore('.')) })
         }.sortedBy { it.name }
@@ -285,7 +285,7 @@ private fun RoomStep(back: () -> Unit, next: () -> Unit) {
                             if (!cfg.has("sections")) cfg.put("sections", JSONArray(listOf("favourites","tiles","apps","glance","rooms","music","dashboards")))
                             if (!cfg.has("theme")) cfg.put("theme", "dusk")
                             if (!cfg.has("dashboards")) cfg.put("dashboards", JSONArray().put(JSONObject().put("name", "Overview").put("path", "/lovelace")))
-                            cfg.put("tiles", existing).put("title", room.name).put("room_cameras", JSONArray(cameras))
+                            cfg.put("tiles", existing).put("title", room.name).put("room_area", room.id).put("room_cameras", JSONArray(cameras))
                         }
                         next()
                     }
