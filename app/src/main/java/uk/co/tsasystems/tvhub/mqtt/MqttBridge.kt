@@ -36,14 +36,14 @@ class MqttBridge(
     }
 
     val base: String = "tvhub/${Prefs.nodeId}"
-    private var client: MqttAsyncClient? = null
+    @Volatile private var client: MqttAsyncClient? = null
     private var lastState: String? = null
 
     /** When MQTT is turned off but a login exists, connect once to remove the MQTT entities. */
     private var cleanupOnly = false
 
     fun start() {
-        if (!Prefs.mqttConfigured || Prefs.mqttUser.isBlank() && Prefs.integration == "esphome") {
+        if (Prefs.integration == "none" || !Prefs.mqttConfigured || (Prefs.mqttUser.isBlank() && !Prefs.mqttEnabled)) {
             Log.i(TAG, "MQTT not in use")
             return
         }
@@ -70,6 +70,7 @@ class MqttBridge(
     }
 
     private fun connect() {
+        if (current !== this || Prefs.integration == "none") return
         val scheme = if (Prefs.mqttTls) "ssl" else "tcp"
         val uri = "$scheme://${Prefs.mqttHost}:${Prefs.mqttPort}"
         val c = MqttAsyncClient(uri, "tvhub_${Prefs.nodeId}", MemoryPersistence())
@@ -86,6 +87,10 @@ class MqttBridge(
             }
             if (Prefs.mqttTls) socketFactory = SSLSocketFactory.getDefault()
             setWill("$base/availability", "offline".toByteArray(), 1, true)
+        }
+        if (current !== this || Prefs.integration == "none") {
+            runCatching { c.close() }
+            return
         }
         client = c
         try {
@@ -127,6 +132,10 @@ class MqttBridge(
     override fun connectComplete(reconnect: Boolean, serverURI: String?) {
         Log.i(TAG, "Connected to $serverURI (reconnect=$reconnect)")
         val c = client ?: return
+        if (current !== this || Prefs.integration == "none") {
+            runCatching { c.disconnect() }
+            return
+        }
         if (cleanupOnly) {
             // MQTT was switched off: remove the retained discovery so HA drops the MQTT entities.
             scope.launch(Dispatchers.IO) {
@@ -155,11 +164,13 @@ class MqttBridge(
     }
 
     override fun connectionLost(cause: Throwable?) {
+        if (current !== this) return
         Log.w(TAG, "Connection lost: ${cause?.message}")
         DeviceState.mqttConnected.value = false
     }
 
     override fun messageArrived(topic: String, message: MqttMessage) {
+        if (current !== this || !Prefs.mqttEnabled || cleanupOnly) return
         val payload = String(message.payload)
         when {
             topic == "homeassistant/status" -> if (payload == "online") {
@@ -178,6 +189,7 @@ class MqttBridge(
     override fun deliveryComplete(token: IMqttDeliveryToken?) {}
 
     fun publish(topic: String, payload: String, retain: Boolean = false, qos: Int = 1) {
+        if (current !== this || Prefs.integration == "none" || (cleanupOnly && payload.isNotBlank() && payload != "offline")) return
         val c = client ?: return
         if (!c.isConnected) return
         try {

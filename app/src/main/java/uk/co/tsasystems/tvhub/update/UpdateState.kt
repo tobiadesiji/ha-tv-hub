@@ -11,7 +11,10 @@ data class Remote(
     val sha256: String,
     val notes: String,
     val pageUrl: String,
-)
+) {
+    fun eligible(selectedChannel: String, installedCode: Int): Boolean =
+        channel == selectedChannel && versionCode > installedCode && sha256.matches(Regex("[a-f0-9]{64}"))
+}
 
 data class State(
     val checking: Boolean = false,
@@ -21,6 +24,6 @@ data class State(
     val progress: Int = 0,
     val error: String = "",
 ) {
-    val available: Boolean get() = latest != null && latest.channel == Prefs.updateChannel && latest.versionCode > BuildConfig.VERSION_CODE
+    val available: Boolean get() = latest?.eligible(Prefs.updateChannel, BuildConfig.VERSION_CODE) == true
     val busy: Boolean get() = checking || downloading
 }

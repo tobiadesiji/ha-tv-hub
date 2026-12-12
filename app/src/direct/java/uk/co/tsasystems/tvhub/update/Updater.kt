@@ -30,6 +30,7 @@ object Updater {
     private const val REPO = "tobiadesiji/ha-tv-hub"
     const val ACTION_INSTALL_RESULT = "uk.co.tsasystems.tvhub.INSTALL_RESULT"
 
+    private val installing = java.util.concurrent.atomic.AtomicBoolean()
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state
     private lateinit var app: Context
@@ -83,7 +84,9 @@ object Updater {
                 notes = release.optString("body").trim(),
                 pageUrl = release.optString("html_url"),
             )
-            update { it.copy(checking = false, latest = remote, lastChecked = System.currentTimeMillis()) }
+            require(remote.channel == Prefs.updateChannel) { "Update channel changed. Check again." }
+            require(remote.sha256.matches(Regex("[a-f0-9]{64}"))) { "Missing or invalid release checksum" }
+            update { it.copy(checking = false, latest = remote, lastChecked = System.currentTimeMillis(), error = "") }
             Log.i(TAG, "Checked ${Prefs.updateChannel}: ${remote.versionName} (${remote.versionCode}), installed ${BuildConfig.VERSION_CODE}")
             _state.value
         } catch (e: Exception) {
@@ -97,11 +100,11 @@ object Updater {
 
     /** Downloads, verifies and installs the latest build in the background. */
     fun install() {
-        if (_state.value.busy) return
+        if (_state.value.busy || !installing.compareAndSet(false, true)) return
         thread(name = "update-install", isDaemon = true) {
             try {
-                val remote = _state.value.latest?.takeIf { _state.value.available } ?: check().latest
-                    ?.takeIf { _state.value.available } ?: error("Already up to date")
+                val snapshot = _state.value.takeIf { it.available } ?: check()
+                val remote = snapshot.latest?.takeIf { snapshot.available } ?: error(snapshot.error.ifBlank { "Already up to date" })
                 if (!canInstall()) {
                     error("Allow HA TV Hub to install apps: Settings, Apps, Special app access, Install unknown apps")
                 }
@@ -111,10 +114,13 @@ object Updater {
                 val sha = sha256(file)
                 if (sha != remote.sha256) error("The download is damaged (checksum mismatch)")
                 verifySignature(file)
+                require(remote.eligible(Prefs.updateChannel, BuildConfig.VERSION_CODE)) { "Update channel changed. Check again." }
                 installApk(file)
             } catch (e: Exception) {
                 Log.w(TAG, "Update failed: ${e.message}")
                 update { it.copy(downloading = false, error = e.message ?: "Update failed") }
+            } finally {
+                installing.set(false)
             }
         }
     }

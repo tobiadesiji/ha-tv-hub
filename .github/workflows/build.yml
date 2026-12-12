@@ -83,7 +83,13 @@ jobs:
           ./gradlew --no-daemon testReleaseUnitTest assembleRelease bundlePlay
           # Guard the actual Play bundle, including the merged permissions from libraries.
           python3 - <<'PY'
-          import zipfile
+          import glob, zipfile
+          from xml.etree import ElementTree
+          suites = [ElementTree.parse(f).getroot() for f in glob.glob("app/build/test-results/testReleaseUnitTest/TEST-*.xml")]
+          if not suites:
+              raise SystemExit("Release unit test reports missing")
+          for suite in suites:
+              print(f"Test suite {suite.get('name')} | tests {suite.get('tests')} | failures {suite.get('failures')} | errors {suite.get('errors')} | skipped {suite.get('skipped')}")
           with zipfile.ZipFile("app/build/outputs/bundle/play/app-play.aab") as bundle:
               manifest = bundle.read("base/manifest/AndroidManifest.xml")
               for marker in (b"REQUEST_INSTALL_PACKAGES", b"UPDATE_PACKAGES_WITHOUT_USER_ACTION", b"InstallResultReceiver"):
