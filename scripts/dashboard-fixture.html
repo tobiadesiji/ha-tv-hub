@@ -1,0 +1,32 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>TV dashboard test</title>
+<home-assistant></home-assistant>
+<script>
+// Replace the shell after first render, as happens during navigation.
+const shell = document.querySelector("home-assistant").attachShadow({mode: "open"});
+function mount(sidebar, content, variant) {
+  shell.innerHTML = "<home-assistant-main></home-assistant-main>";
+  const main = shell.firstChild.attachShadow({mode: "open"});
+  main.innerHTML = '<ha-drawer><ha-sidebar>Menu</ha-sidebar><partial-panel-resolver slot="appContent"><ha-panel-lovelace></ha-panel-lovelace></partial-panel-resolver></ha-drawer>';
+  const drawer = main.firstChild.attachShadow({mode: "open"});
+  drawer.innerHTML = `<style>.${content}{padding-inline-start:256px}</style>
+    <div class="${sidebar}">Sidebar</div><div class="${content}"><slot name="appContent"></slot></div>`;
+  const panel = main.querySelector("ha-panel-lovelace").attachShadow({mode: "open"});
+  panel.innerHTML = "<hui-root></hui-root>";
+  const view = panel.firstChild.attachShadow({mode: "open"});
+  view.innerHTML = '<div class="header">Toolbar</div><div id="view">Dashboard content</div>';
+  const timer = setInterval(() => {
+    if (getComputedStyle(main.querySelector("ha-sidebar")).display !== "none" ||
+        getComputedStyle(drawer.querySelector("." + sidebar)).display !== "none" ||
+        getComputedStyle(drawer.querySelector("." + content)).paddingInlineStart !== "0px" ||
+        getComputedStyle(view.querySelector(".header")).display !== "none" ||
+        !view.querySelector("#view").getBoundingClientRect().width) return;
+    clearInterval(timer);
+    fetch("/verified/" + variant).then(() => {
+      if (variant === "legacy") mount("sidebar-shell", "app-content", "current");
+    });
+  }, 150);
+}
+mount("mdc-drawer", "mdc-drawer-app-content", "legacy");
+</script>

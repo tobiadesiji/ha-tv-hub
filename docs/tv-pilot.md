@@ -24,6 +24,24 @@ tokens, QR codes, camera images, audio, personal addresses and raw configuration
 - [ ] Re-pair to another test server. Confirm the previous admin session is rejected and the old
   dashboard cannot reopen with its old credentials. Confirm a non-admin cannot use the admin page.
 
+## Chromecast with Google TV, Android TV OS 14
+
+- [ ] Check the room name, greeting, weather and time. Confirm the launcher has no logo or fixed app title.
+- [ ] Open Settings → Permissions. From the first row use only Down to reach Notification access,
+  App notifications, Turn the TV on and Done. Open each notification option and verify focus on return.
+- [ ] Choose Default home app if offered. Record where the physical Home key goes from a video app.
+  Separately, with a trusted test build, opt into Accessibility, then enable Home button capture.
+  Repeat with Quick controls open. Disable capture and verify the stock behaviour returns.
+- [ ] Look for Display over other apps and test pop-ups with each supported permission individually.
+  Record any unavailable system menu or restricted setting. Keep the stock launcher installed.
+- [ ] Check the wake settings shortcut and fallback guidance. With standby networking and HDMI-CEC,
+  sleep the TV and try Power from Home Assistant. Record box wake and display wake separately.
+- [ ] Hold OK on an album, wait, then release. Verify no playback starts until a new selection.
+  Choose a second speaker. Repeat with Back to cancel and with a short press for the default speaker.
+- [ ] Open a dashboard from Home Assistant while Quick controls is open. With the dashboard kiosk
+  preference on, verify both sidebars disappear and no empty strip remains after a page change.
+  Disable the preference and reopen the dashboard to confirm normal Home Assistant navigation.
+
 ## Remote and playback
 
 - [ ] Check focus at 720p, 1080p and 4K. Hold OK to edit an app, move it and return to the same row.

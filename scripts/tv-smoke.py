@@ -79,8 +79,13 @@ async def serve(request):
         return web.json_response([])
     if path == "/api/states":
         return web.json_response(FEEDS)
+    if path == "/lovelace":
+        return web.FileResponse(Path(__file__).with_name("dashboard-fixture.html"))
+    if path.startswith("/verified/"):
+        return web.Response()
     if path == "/layout":
-        return web.json_response(dict(theme="dusk", title="Living room", sections=["tiles", "music", "apps", "dashboards"], music_player="media_player.one",
+        return web.json_response(dict(theme="dusk", title="Living room", sections=["tiles", "music", "dashboards", "apps"],
+            dashboards=[dict(name="Overview", path="/lovelace")], music_player="media_player.one",
             tiles=[{"entity": "light.item"+str(i), "name": n} for i, n in enumerate(LIGHTS)]))
     if path.startswith("/api/frigate/frigate/recording/"):
         return web.FileResponse("test.mp4")
@@ -119,11 +124,11 @@ def key(name):
     time.sleep(.55)
 
 
-def activate(label):
+def activate(label, *, exact=False):
     for _ in range(10):
         nodes = dump()
         print("Controls", nodes, flush=True)
-        target = next((n for n in nodes if label in n[0]), None)
+        target = next((n for n in nodes if (n[0] == label if exact else label in n[0])), None)
         focus = next((n for n in nodes if n[3]), None)
         if not target:
             time.sleep(1)
@@ -166,13 +171,22 @@ def check_speakers():
     activate("Second speaker")
     expect("played:media_player.two")
     assert [x for x in CALLS if x.startswith("played:")] == ["played:media_player.two"]
-    key("DPAD_UP")
-    key("DPAD_UP")
+
+
+def check_dashboard():
+    key("DPAD_LEFT")
+    key("DPAD_DOWN")
+    activate("Overview")
+    expect("/verified/legacy")
+    expect("/verified/current")
+    key("BACK")
+    for _ in range(3):
+        key("DPAD_UP")
 
 
 def check_permissions():
     activate("Settings")
-    activate("Permissions")
+    activate("Permissions", exact=True)
     found = set()
     for _ in range(13):
         nodes = dump()
@@ -214,6 +228,7 @@ def exercise(apk):
         time.sleep(3)
         capture("launcher")
         check_speakers()
+        check_dashboard()
         activate("Cameras")
         expect("/live0.ts", 2)
         activate("4 views")

@@ -82,8 +82,8 @@ class SettingsActivity : Activity() {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             marginEnd = dp(8)
         })
-        button("Save") { save() }
         button("Permissions") { uk.co.tsasystems.tvhub.setup.SetupActivity.openPermissions(this) }
+        button("Save") { save() }
         button("Pair with phone") { PairActivity.open(this) }
         button("Run setup") { uk.co.tsasystems.tvhub.setup.SetupActivity.open(this) }
         button("Panel shortcut") {
@@ -135,6 +135,8 @@ class SettingsActivity : Activity() {
             addView(column)
         }
         setContentView(scroll)
+        // Start on a real action instead of the focusable ScrollView around the form.
+        if (savedInstanceState == null) buttons.getChildAt(0).requestFocus()
         refreshStatus()
     }
 

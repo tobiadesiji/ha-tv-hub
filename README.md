@@ -62,11 +62,15 @@ With MQTT the entities are:
 
 ### Turning the TV on and off
 
-The **Power** switch (and the media player's on/off) wakes the TV box or puts it to sleep. With HDMI-CEC
-turned on in the TV's settings (Anynet+, Bravia Sync, SimpLink and so on), the TV follows. Turning off
-needs the accessibility service. A sleeping box normally drops off the network, so while the screen is
-off the app keeps the box connected (**Stay connected in standby**, on by default; switch it off to save a
-little standby power, at the cost of not being able to turn the TV on from Home Assistant).
+The **Power** switch requests standby or wake. Sleeping the box needs Accessibility.
+On Android 14 or newer, open **Settings → Permissions → Turn the TV on** in the hub.
+The app tries the device’s special access screen, then the broader list. If the TV omits
+this option, HA TV Hub can still try to wake the screen through an Android activity.
+Firmware may block wake requests or background activity starts.
+
+On a Chromecast, check HDMI-CEC on the TV and streaming device. The Chromecast must
+remain powered and reachable while the TV sleeps. **Stay connected in standby** is on
+by default and uses extra standby power. Test waking the box and the display separately.
 
 ### Pop-ups from the device page
 
@@ -205,14 +209,20 @@ with the same key as the installed app.
 
 ### Replacing the Google TV home screen
 
-Google TV keeps the remote's **Home** button wired to its own launcher even when another app is set as
-the default. HA TV Hub handles this in two ways:
+Open **Settings → Permissions** on the hub. Use Up and Down to move between options.
+**Notification access** is for media sessions. **App notifications** controls the hub’s own
+notifications. Neither is needed for Home button capture.
 
-- **Accessibility method (opt in):** Enable Home button capture in Device settings. Then the app's accessibility service catches Home and
-  opens HA TV Hub instead. Nothing on the TV is disabled. Turn it off with `home_override=false`.
-- **Disable the stock launcher (strongest):** `scripts/setup-tv.sh <ip> --disable-stock-launcher`.
-  Undo with `--restore-stock-launcher`. Google TV updates have been known to re-enable or block
-  launcher overrides, so re-run the script after a big update if Home stops working.
+1. Try **Default home app**. Return to the hub and check the status. Press Home from another app.
+2. If Home still takes you to Google TV, review the optional **Accessibility service** disclosure.
+   Only enable **HA TV Hub home button and overlays** if you trust the installation and want
+   the remote and screen access described there. If Android reports restricted settings, the
+   app info menu may offer a separate approval. Some TVs omit this option.
+3. Return to **Permissions** and confirm the service is connected. Choose **Home button → Off · Enable**.
+   Try Home again. This setting is independent of Android’s launcher selection. Turn it off in the
+   same place to undo capture. You can disable the service in Android Accessibility at any time.
+4. If the device reserves Home or another service consumes the key, open HA TV Hub from Apps.
+   The in-app Quick controls panel works without any extra permissions.
 
 ## Controlling the TV from Home Assistant
 
