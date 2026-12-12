@@ -111,8 +111,11 @@ object HaAuth {
                 }
             },
         )
-        val finished = latch.await(20, TimeUnit.SECONDS)
-        socket.close(1000, null)
+        val finished = try {
+            latch.await(20, TimeUnit.SECONDS)
+        } finally {
+            socket.cancel()
+        }
         failure?.let { throw IllegalStateException(it) }
         if (!finished) throw IllegalStateException("Timed out talking to Home Assistant")
         return results.toList()
