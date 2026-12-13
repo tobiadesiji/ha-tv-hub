@@ -76,26 +76,137 @@ object MusicAssistant {
         }
     }.onFailure { Log.w(TAG, "$service failed: ${it.message}") }.getOrNull()
 
-    private fun library(type: String, limit: Int, favourites: Boolean = false): List<Item> {
+    private fun library(type: String, limit: Int, favourites: Boolean = false): List<Item> =
+        page(type, 0, limit, if (favourites) "name" else "last_played_desc", favourites)
+
+    /** Reads one Music Assistant item from a service response. */
+    private fun parseItem(o: JSONObject?, fallbackType: String = ""): Item? {
+        if (o == null) return null
+        val type = o.optString("media_type", fallbackType)
+        val artists = o.optJSONArray("artists")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("name") } }
+        val album = o.optJSONObject("album")?.optString("name").orEmpty()
+        val item = Item(
+            uri = o.optString("uri"),
+            mediaType = type,
+            name = o.optString("name") + o.optString("version").takeIf { it.isNotBlank() && type == "album" }?.let { " ($it)" }.orEmpty(),
+            subtitle = artists?.joinToString(", ")?.ifBlank { null } ?: when (type) {
+                "playlist" -> "Playlist"; "radio" -> "Radio"; "artist" -> "Artist"; "podcast" -> "Podcast"; else -> album
+            },
+            image = (o.optString("image").takeIf { it.startsWith("http") }
+                ?: o.optJSONObject("album")?.optString("image")?.takeIf { it.startsWith("http") }),
+        )
+        return item.takeIf { it.uri.isNotBlank() && it.name.isNotBlank() }
+    }
+
+    /**
+     * A page of the library. [type] is artist, album, track, playlist or radio; [order] is one of
+     * Music Assistant's orderings (name, timestamp_added_desc, last_played_desc, ...).
+     */
+    fun page(type: String, offset: Int, limit: Int, order: String = "name", favourites: Boolean = false): List<Item> {
         val entry = configEntry() ?: return emptyList()
         val data = JSONObject().put("config_entry_id", entry).put("media_type", type).put("limit", limit)
-            .put("order_by", if (favourites) "name" else "last_played_desc")
+            .put("offset", offset).put("order_by", order)
         if (favourites) data.put("favorite", true)
         val items = serviceResponse("get_library", data)?.optJSONArray("items") ?: return emptyList()
-        return (0 until items.length()).mapNotNull { i ->
-            val o = items.optJSONObject(i) ?: return@mapNotNull null
-            val artists = o.optJSONArray("artists")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("name") } }
-            Item(
-                uri = o.optString("uri"),
-                mediaType = o.optString("media_type", type),
-                name = o.optString("name"),
-                subtitle = artists?.joinToString(", ")?.ifBlank { null } ?: when (type) {
-                    "playlist" -> "Playlist"; "radio" -> "Radio"; else -> ""
-                },
-                image = o.optString("image").takeIf { it.startsWith("http") },
-            )
-        }.filter { it.uri.isNotBlank() && it.name.isNotBlank() }
+        return (0 until items.length()).mapNotNull { parseItem(items.optJSONObject(it), type) }
     }
+
+    /** Searches Music Assistant (library and providers): results by type, in display order. */
+    fun search(query: String, limit: Int = 12): List<Shelf> {
+        val entry = configEntry() ?: return emptyList()
+        val r = serviceResponse("search", JSONObject().put("config_entry_id", entry).put("name", query).put("limit", limit))
+            ?: return emptyList()
+        return listOf("artists" to "Artists", "albums" to "Albums", "tracks" to "Songs", "playlists" to "Playlists", "radio" to "Radio")
+            .map { (key, title) ->
+                val a = r.optJSONArray(key) ?: JSONArray()
+                Shelf(title, (0 until a.length()).mapNotNull { parseItem(a.optJSONObject(it)) })
+            }.filter { it.items.isNotEmpty() }
+    }
+
+    /** What's inside an album, playlist or artist (tracks, or an artist's albums), via Home Assistant's media browser. */
+    fun browse(item: Item): List<Item>? {
+        val player = tvPlayer() ?: players().firstOrNull()?.entityId ?: return null
+        val res = runCatching {
+            HaAuth.wsAll(listOf(JSONObject().put("type", "media_player/browse_media").put("entity_id", player)
+                .put("media_content_id", item.uri).put("media_content_type", item.mediaType))).first()
+        }.onFailure { Log.w(TAG, "browse ${item.uri}: ${it.message}") }.getOrNull() as? JSONObject ?: return null
+        val children = res.optJSONArray("children") ?: return emptyList()
+        return (0 until children.length()).mapNotNull { i ->
+            val c = children.optJSONObject(i) ?: return@mapNotNull null
+            val title = c.optString("title")
+            // Children are titled "Artist - Name"; split it so lists read naturally.
+            val (artist, name) = title.split(" - ", limit = 2).let { if (it.size == 2) it[0] to it[1] else "" to title }
+            val type = when (c.optString("media_class")) { "album" -> "album"; "track" -> "track"; "playlist" -> "playlist"; "artist" -> "artist"; else -> c.optString("media_content_type") }
+            Item(c.optString("media_content_id"), type, name, artist, c.optString("thumbnail").takeIf { it.startsWith("http") })
+        }.filter { it.uri.isNotBlank() }
+    }
+
+    /**
+     * Plays [uri] on [target]. [enqueue] is replace (play now), play, next, replace_next or add;
+     * [radio] starts Music Assistant's endless radio based on it.
+     */
+    fun playOn(target: String, uri: String, type: String, enqueue: String = "replace", radio: Boolean = false): Boolean = runCatching {
+        val body = JSONObject().put("entity_id", target).put("media_id", uri).put("media_type", type).put("enqueue", enqueue)
+        if (radio) body.put("radio_mode", true)
+        val req = HaApi.resource("/api/services/music_assistant/play_media").post(body.toString().toRequestBody(JSON)).build()
+        HaApi.http.newCall(req).execute().use { it.isSuccessful }
+    }.getOrDefault(false)
+
+    /** A speaker's state for the queue screen. */
+    data class Speaker(
+        val entityId: String,
+        val name: String,
+        val state: String,
+        val title: String,
+        val artist: String,
+        val image: String?,
+        val volume: Double,
+        val shuffle: Boolean,
+        val repeat: String,
+        val durationS: Double,
+        val positionS: Double,
+        val positionAtMs: Long,
+        val upNext: Item?,
+        val queueSize: Int,
+    ) { val playing get() = state == "playing" }
+
+    fun speaker(target: String): Speaker? {
+        val s = runCatching {
+            HaApi.http.newCall(HaApi.resource("/api/states/$target").build()).execute()
+                .use { r -> if (r.isSuccessful) JSONObject(r.body!!.string()) else null }
+        }.getOrNull() ?: return null
+        val a = s.optJSONObject("attributes") ?: JSONObject()
+        val q = serviceResponse("get_queue", JSONObject().put("entity_id", target))?.optJSONObject(target)
+        val picture = a.optString("entity_picture")
+        return Speaker(
+            entityId = target,
+            name = a.optString("friendly_name", target),
+            state = s.optString("state"),
+            title = a.optString("media_title"),
+            artist = a.optString("media_artist"),
+            image = when {
+                picture.startsWith("http") -> picture
+                picture.startsWith("/") -> Prefs.haUrl.trimEnd('/') + picture
+                else -> null
+            },
+            volume = a.optDouble("volume_level", 0.0),
+            shuffle = a.optBoolean("shuffle", q?.optBoolean("shuffle_enabled") ?: false),
+            repeat = a.optString("repeat", q?.optString("repeat_mode") ?: "off"),
+            durationS = a.optDouble("media_duration", 0.0),
+            positionS = a.optDouble("media_position", 0.0),
+            positionAtMs = runCatching { java.time.OffsetDateTime.parse(a.optString("media_position_updated_at")).toInstant().toEpochMilli() }
+                .getOrDefault(System.currentTimeMillis()),
+            upNext = parseItem(q?.optJSONObject("next_item")?.optJSONObject("media_item")),
+            queueSize = q?.optInt("items") ?: 0,
+        )
+    }
+
+    /** Calls a media_player service on [target] (media_play_pause, shuffle_set, volume_set, ...). */
+    fun controlOn(target: String, service: String, extra: JSONObject = JSONObject()): Boolean = runCatching {
+        val req = HaApi.resource("/api/services/media_player/$service")
+            .post(JSONObject(extra.toString()).put("entity_id", target).toString().toRequestBody(JSON)).build()
+        HaApi.http.newCall(req).execute().use { it.isSuccessful }
+    }.getOrDefault(false)
 
     /** Refreshes the home screen's Music rows. */
     fun refresh() {

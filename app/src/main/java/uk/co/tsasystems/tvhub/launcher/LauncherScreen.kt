@@ -351,7 +351,7 @@ fun LauncherScreen(
                         Section(if (si == 0) "Music · ${shelf.title}" else shelf.title, theme, if (si == 0) "Hold OK to choose a speaker" else null) {
                             if (si == 0) item {
                                 MusicOpenCard(theme, Modifier.initialFocus("music", 0)) {
-                                    uk.co.tsasystems.tvhub.music.MusicAssistant.openFullScreen(context)
+                                    uk.co.tsasystems.tvhub.music.MusicActivity.open(context)
                                 }
                             }
                             itemsIndexed(shelf.items) { _, m ->
@@ -620,7 +620,7 @@ private fun NowPlayingCard(np: uk.co.tsasystems.tvhub.media.NowPlaying, theme: H
     val playing = np.state == uk.co.tsasystems.tvhub.media.NowPlaying.State.PLAYING
     val sessionArt by uk.co.tsasystems.tvhub.media.MediaWatcher.art.collectAsState()
     val uriArt by produceState<ImageBitmap?>(null, np.artUri) {
-        value = np.artUri.takeIf { it.startsWith("http") }?.let { loadImage(it) }
+        value = np.artUri.takeIf { it.startsWith("http") }?.let { ArtCache.load(it, 160) }
     }
     val art = sessionArt?.asImageBitmap() ?: uriArt
     Surface(
@@ -656,7 +656,7 @@ private fun NowPlayingCard(np: uk.co.tsasystems.tvhub.media.NowPlaying, theme: H
     }
 }
 
-/** Opens Music Assistant's own app full screen. */
+/** Opens the remote-friendly music screen (all of Music Assistant's library, search and queue). */
 @Composable
 private fun MusicOpenCard(theme: HubTheme, modifier: Modifier, onClick: () -> Unit) {
     Column {
@@ -675,7 +675,7 @@ private fun MusicOpenCard(theme: HubTheme, modifier: Modifier, onClick: () -> Un
         ) {
             Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.SpaceBetween) {
                 HaIcon("mdi:music-box-multiple", 40.sp, theme.accent)
-                Text("Open Music Assistant", fontSize = 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, maxLines = 2)
+                Text("Browse all music", fontSize = 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, maxLines = 2)
             }
         }
     }
@@ -690,7 +690,9 @@ private fun MusicCard(
     onLongClick: () -> Unit,
     onClick: () -> Unit,
 ) {
-    val art by produceState<ImageBitmap?>(null, item.image) { value = item.image?.let { loadImage(it) } }
+    val art by produceState(item.image?.let { ArtCache.cached(it, 352) }, item.image) {
+        if (value == null) value = item.image?.let { ArtCache.load(it, 352) }
+    }
     // Finish the gesture in the card's window. Otherwise the new dialog can receive
     // repeated OK events or the release and immediately select its first speaker.
     val press = remember(item.uri) { MusicPress() }
@@ -802,7 +804,7 @@ private fun RoomCardView(
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
-    val photo by produceState<ImageBitmap?>(null, room.image) { value = room.image?.let { loadImage(it) } }
+    val photo by produceState<ImageBitmap?>(null, room.image) { value = room.image?.let { ArtCache.load(it, 704) } }
     Surface(
         onClick = onClick,
         modifier = modifier.size(width = 352.dp, height = 198.dp),

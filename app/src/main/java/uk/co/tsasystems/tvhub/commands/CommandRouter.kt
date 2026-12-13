@@ -167,7 +167,10 @@ object CommandRouter {
             "dismiss_notifications" -> uk.co.tsasystems.tvhub.media.MediaListener.instance?.cancelAllNotifications()
                 ?: Log.w(TAG, "Dismissing notifications needs notification access")
             "now_playing" -> uk.co.tsasystems.tvhub.music.NowPlayingActivity.open(context)
-            "show_music_assistant" -> uk.co.tsasystems.tvhub.music.MusicAssistant.openFullScreen(context)
+            // The remote-friendly music screen; "show_music_assistant_app" opens Music Assistant's own web app.
+            "show_music_assistant", "show_music_library" ->
+                uk.co.tsasystems.tvhub.music.MusicActivity.open(context, cmd.optString("section").ifBlank { "home" })
+            "show_music_assistant_app" -> uk.co.tsasystems.tvhub.music.MusicAssistant.openFullScreen(context)
             "kiosk" -> {
                 val on = when (val s = cmd.opt("state")) {
                     is Boolean -> s

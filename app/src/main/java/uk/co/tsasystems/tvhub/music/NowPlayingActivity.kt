@@ -124,7 +124,7 @@ private fun NowPlayingScreen(onGone: () -> Unit) {
         )
         else -> null
     }
-    val haArt by produceState<ImageBitmap?>(null, ha?.image) { value = ha?.image?.let { loadImage(it) } }
+    val haArt by produceState<ImageBitmap?>(null, ha?.image) { value = ha?.image?.let { uk.co.tsasystems.tvhub.launcher.ArtCache.load(it, 800) } }
     val art: ImageBitmap? = if (viaSendspin) ssArt?.asImageBitmap() else haArt
     fun control(sendspin: () -> Unit, haService: String) {
         if (viaSendspin) sendspin() else kotlin.concurrent.thread(isDaemon = true) { MusicAssistant.control(haService); MusicAssistant.refreshNow() }
