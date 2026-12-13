@@ -203,9 +203,9 @@
           </label>
         </div>
         <h3>Whole queue</h3>
-        <p class="sub">Home Assistant only tells the TV the next song. To see the whole queue and jump to any song in it, give the TV a token from Music Assistant: in Music Assistant open your profile, create a long-lived token, and paste it here. It's stored on the TV and never shown again.</p>
+        <p class="sub">To show the whole queue and jump to any song, the TV asks Music Assistant directly. When Music Assistant is a Home Assistant add-on, the TV gets in with its Home Assistant sign-in and nothing is needed here. Otherwise, create a long-lived token in Music Assistant and paste it below. It's stored on the TV and never shown again.</p>
         <div class="field-row">
-          <label>Music Assistant token<input id="m-token" type="password" autocomplete="off" placeholder="Paste a long-lived token"></label>
+          <label>Music Assistant token (optional)<input id="m-token" type="password" autocomplete="off" placeholder="Only if the status below asks for one"></label>
         </div>
         <div class="actions">
           <button class="btn" id="m-token-save">Save token</button>

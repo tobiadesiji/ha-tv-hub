@@ -105,8 +105,8 @@ internal fun QueuePanel(target: String, colors: QueueColors, onClose: () -> Unit
                         Spacer(Modifier.height(20.dp))
                     }
                     Text(
-                        if (MaApi.hasToken) "Couldn't load the queue from Music Assistant. Check its address and token on the TV's admin page (Music)."
-                        else "To see the whole queue and pick any song, add a Music Assistant token on the TV's admin page (Music).",
+                        if (MaApi.hasToken || MaApi.viaHomeAssistant) "Couldn't load the whole queue from Music Assistant. The admin page (Music) shows why."
+                        else "Couldn't reach Music Assistant for the whole queue. The admin page (Music) shows why, and takes a token if one is needed.",
                         fontSize = 17.sp, color = colors.muted,
                     )
                     if (s.upNext == null) {

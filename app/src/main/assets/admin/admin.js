@@ -298,9 +298,9 @@ async function initHome() {
     $('#m-url').addEventListener('change', save);
     $('#m-on_tv').value = m.on_tv || 'player';
     $('#m-on_tv').addEventListener('change', () => api('music', { on_tv: $('#m-on_tv').value }).then(() => toast('Saved')).catch((e) => toast(e.message, true)));
-    const tokenStatus = (r) => { $('#m-token-status').textContent = r.api_status || (r.has_token ? 'A token is saved.' : 'No token: the TV shows only the next song.'); };
+    const tokenStatus = (r) => { $('#m-token-status').textContent = r.api_status || 'Checking the connection to Music Assistant…'; };
     tokenStatus(m);
-    if (m.has_token) api('music', { test: true }).then(tokenStatus).catch(() => {});
+    if (m.available) api('music', { test: true }).then(tokenStatus).catch(() => {});
     $('#m-token-save').addEventListener('click', async () => {
       const token = $('#m-token').value.trim();
       if (!token) { toast('Paste the token first', true); return; }
