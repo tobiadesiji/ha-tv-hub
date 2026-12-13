@@ -103,18 +103,25 @@ object Updater {
         if (_state.value.busy || !installing.compareAndSet(false, true)) return
         thread(name = "update-install", isDaemon = true) {
             try {
-                val snapshot = _state.value.takeIf { it.available } ?: check()
-                val remote = snapshot.latest?.takeIf { snapshot.available } ?: error(snapshot.error.ifBlank { "Already up to date" })
                 if (!canInstall()) {
                     error("Allow HA TV Hub to install apps: Settings, Apps, Special app access, Install unknown apps")
                 }
-                update { it.copy(downloading = true, progress = 0, error = "") }
                 val file = File(app.cacheDir, "update.apk")
-                download(remote.apkUrl, file)
-                val sha = sha256(file)
-                if (sha != remote.sha256) error("The download is damaged (checksum mismatch)")
+                // The Beta build replaces the same download each time main changes, so the checksum
+                // from an earlier check can belong to an older build: check again right before
+                // downloading, and once more if the file changed while it downloaded.
+                var remote: Remote? = null
+                for (attempt in 1..2) {
+                    val snapshot = check()
+                    val r = snapshot.latest?.takeIf { snapshot.available } ?: error(snapshot.error.ifBlank { "Already up to date" })
+                    update { it.copy(downloading = true, progress = 0, error = "") }
+                    download(r.apkUrl, file)
+                    if (sha256(file) == r.sha256) { remote = r; break }
+                    Log.w(TAG, "Checksum didn't match ${r.versionName} (attempt $attempt); the build may have just changed")
+                }
+                val got = remote ?: error("The download is damaged (checksum mismatch)")
                 verifySignature(file)
-                require(remote.eligible(Prefs.updateChannel, BuildConfig.VERSION_CODE)) { "Update channel changed. Check again." }
+                require(got.eligible(Prefs.updateChannel, BuildConfig.VERSION_CODE)) { "Update channel changed. Check again." }
                 installApk(file)
             } catch (e: Exception) {
                 Log.w(TAG, "Update failed: ${e.message}")
