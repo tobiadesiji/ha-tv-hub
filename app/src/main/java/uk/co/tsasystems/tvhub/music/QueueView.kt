@@ -1,4 +1,4 @@
-@file:OptIn(androidx.tv.material3.ExperimentalTvMaterial3Api::class)
+@file:OptIn(androidx.tv.material3.ExperimentalTvMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 
 package uk.co.tsasystems.tvhub.music
 
@@ -35,6 +35,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +85,12 @@ internal fun QueuePanel(target: String, colors: QueueColors, onClose: () -> Unit
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))) {
         Column(
             Modifier.align(Alignment.CenterEnd).width(620.dp).fillMaxHeight().background(colors.panel)
+                // Focus stays in the panel; Left (or Back) closes it and returns to the player's buttons.
+                .onPreviewKeyEvent { e ->
+                    if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionLeft) { onClose(); true } else false
+                }
+                .focusProperties { exit = { FocusRequester.Cancel } }
+                .focusGroup()
                 .padding(start = 28.dp, end = 28.dp, top = 32.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

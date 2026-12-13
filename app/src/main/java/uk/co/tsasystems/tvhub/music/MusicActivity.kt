@@ -619,6 +619,12 @@ private fun NowPage(target: String?, targetName: String, theme: HubTheme, entry:
     }
     var sp by remember(target) { mutableStateOf<MusicAssistant.Speaker?>(null) }
     var showQueue by remember { mutableStateOf(false) }
+    val queueButton = remember { FocusRequester() }
+    var queueWasOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(showQueue) {
+        if (showQueue) queueWasOpen = true
+        else if (queueWasOpen) { delay(60); runCatching { queueButton.requestFocus() } }
+    }
     var poke by remember { mutableIntStateOf(0) }
     LaunchedEffect(target, poke) {
         while (true) {
@@ -692,7 +698,7 @@ private fun NowPage(target: String?, targetName: String, theme: HubTheme, entry:
             }
             Spacer(Modifier.height(18.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ActionButton("Queue", "mdi:playlist-music", theme) { showQueue = true }
+                ActionButton("Queue", "mdi:playlist-music", theme, modifier = Modifier.focusRequester(queueButton)) { showQueue = true }
                 ActionButton("Change speaker", "mdi:speaker-multiple", theme) { pickSpeaker() }
             }
         }

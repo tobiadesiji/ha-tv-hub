@@ -135,6 +135,14 @@ private fun NowPlayingScreen(onGone: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var queueFor by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
     androidx.activity.compose.BackHandler(enabled = queueFor != null) { queueFor = null }
+    val playFocus = remember { FocusRequester() }
+    val queueFocus = remember { FocusRequester() }
+    var queueWasOpen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    // Closing the queue puts the remote back on the Queue button.
+    LaunchedEffect(queueFor) {
+        if (queueFor != null) queueWasOpen = true
+        else if (queueWasOpen) { kotlinx.coroutines.delay(60); runCatching { queueFocus.requestFocus() }.onFailure { runCatching { playFocus.requestFocus() } } }
+    }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         art?.let {
@@ -178,7 +186,6 @@ private fun NowPlayingScreen(onGone: () -> Unit) {
                     }
                 }
                 Spacer(Modifier.height(32.dp))
-                val playFocus = remember { FocusRequester() }
                 Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
                     Control("mdi:skip-previous", 64) {
                         control({ uk.co.tsasystems.tvhub.sendspin.Sendspin.previous() }, "media_previous_track", "previous")
@@ -190,7 +197,7 @@ private fun NowPlayingScreen(onGone: () -> Unit) {
                         control({ uk.co.tsasystems.tvhub.sendspin.Sendspin.next() }, "media_next_track", "next")
                     }
                     Spacer(Modifier.width(24.dp))
-                    Control("mdi:playlist-music", 64) {
+                    Control("mdi:playlist-music", 64, Modifier.focusRequester(queueFocus)) {
                         kotlin.concurrent.thread(isDaemon = true) {
                             val id = MusicAssistant.tvPlayer()
                             android.os.Handler(android.os.Looper.getMainLooper()).post {
