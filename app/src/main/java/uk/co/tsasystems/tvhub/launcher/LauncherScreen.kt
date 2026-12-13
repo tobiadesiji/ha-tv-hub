@@ -181,7 +181,7 @@ private fun Modifier.bleed(x: Dp) = this.layout { measurable, constraints ->
     layout(placeable.width - extra * 2, placeable.height) { placeable.place(-extra, 0) }
 }
 
-private object ArtCache {
+private object AppArtCache {
     val map = ConcurrentHashMap<String, Pair<ImageBitmap?, Boolean>>()
 }
 
@@ -951,12 +951,12 @@ private fun AppCard(
 ) {
     val context = LocalContext.current
     val theme = look.theme
-    val art by produceState(ArtCache.map[app.packageName], app.packageName) {
+    val art by produceState(AppArtCache.map[app.packageName], app.packageName) {
         if (value == null) {
             value = withContext(Dispatchers.IO) {
                 val (drawable, isBanner) = AppCatalog.loadArt(context, app)
                 val bmp = drawable?.let { if (isBanner) it.toBitmap(320, 180) else it.toBitmap(128, 128) }?.asImageBitmap()
-                (bmp to isBanner).also { pair -> ArtCache.map[app.packageName] = pair }
+                (bmp to isBanner).also { pair -> AppArtCache.map[app.packageName] = pair }
             }
         }
     }
