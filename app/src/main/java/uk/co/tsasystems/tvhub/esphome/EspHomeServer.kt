@@ -95,6 +95,13 @@ class EspHomeServer(private val context: Context) {
         private const val NOISE_SET_KEY_REQ = 124
         private const val NOISE_SET_KEY_RESP = 125
 
+        /** What a client can't do until Home Assistant has given the TV its encryption key. */
+        private val KEY_SETUP_BLOCKED = setOf(
+            SWITCH_CMD, NUMBER_CMD, SELECT_CMD, TEXT_CMD, BUTTON_CMD, MEDIA_PLAYER_CMD, UPDATE_CMD,
+            EXECUTE_SERVICE, CAMERA_REQ, SENDSPIN_TOKEN_REQ,
+            VOICE_REQUEST, VOICE_RESPONSE, VOICE_EVENT, VOICE_AUDIO, VOICE_ANNOUNCE, VOICE_SET_CONFIG,
+        )
+
         private const val ARG_STRING = 3
         private const val ARG_INT = 1
 
@@ -530,10 +537,11 @@ class EspHomeServer(private val context: Context) {
         }
 
         private fun handle(type: Int, msg: ProtoReader) {
-            if (provisioning && type != HELLO_REQ && type != NOISE_SET_KEY_REQ && type != DEVICE_INFO_REQ &&
-                type != PING_REQ && type != DISCONNECT_REQ
-            ) {
-                Log.w(TAG, "Ignoring message $type on a key-setup connection")
+            // Before Home Assistant has set a key, a plaintext client may discover the TV (device info,
+            // entities, states) so Home Assistant can finish connecting and send the key, but it can't
+            // control anything or read secrets. Home Assistant sends the key on that same connection.
+            if (provisioning && type in KEY_SETUP_BLOCKED) {
+                Log.w(TAG, "Ignoring message $type until Home Assistant sets the encryption key")
                 return
             }
             when (type) {
@@ -542,8 +550,11 @@ class EspHomeServer(private val context: Context) {
                     // (an empty key there clears it, which Home Assistant does when the TV is removed).
                     val raw = msg.bytes(1)
                     val ok = when {
+                        // First key: over the zero-key channel, or the plaintext setup connection
+                        // (how Home Assistant provisions devices that report api_encryption_provisionable).
+                        provisioning -> raw.isNotEmpty() && EncryptionKey.get() == null && EncryptionKey.set(String(raw, Charsets.UTF_8))
                         session == null -> false
-                        raw.isEmpty() -> !provisioning && EncryptionKey.clear()
+                        raw.isEmpty() -> EncryptionKey.clear()
                         else -> EncryptionKey.set(String(raw, Charsets.UTF_8))
                     }
                     Log.i(TAG, "Home Assistant ${if (raw.isEmpty()) "cleared" else "set"} the encryption key: $ok")

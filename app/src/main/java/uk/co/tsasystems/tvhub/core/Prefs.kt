@@ -60,8 +60,14 @@ object Prefs {
     /** Emits the key of every setting that changes. */
     val changes: SharedFlow<String> = _changes
 
+    /** The name the TV was given in its own settings (Settings > System > About > Device name). */
+    private var systemName = ""
+
     fun init(context: Context) {
         sp = context.applicationContext.getSharedPreferences("tvhub", Context.MODE_PRIVATE)
+        systemName = runCatching {
+            android.provider.Settings.Global.getString(context.contentResolver, "device_name")
+        }.getOrNull()?.trim().orEmpty().takeUnless { it.equals(Build.MODEL, ignoreCase = true) }.orEmpty()
         if (!sp.contains(NODE_ID)) {
             val id = slug(deviceName).ifBlank { "tv" } + "_" + UUID.randomUUID().toString().take(4)
             sp.edit().putString(NODE_ID, id)
@@ -123,7 +129,7 @@ object Prefs {
         set(v) = put(MQTT_TLS, v.toString())
 
     var deviceName: String
-        get() = str(DEVICE_NAME).ifBlank { "${Build.MODEL} TV Hub" }
+        get() = str(DEVICE_NAME).ifBlank { systemName.ifBlank { "${Build.MODEL} TV Hub" } }
         set(v) = put(DEVICE_NAME, v.trim())
 
     /** Stable id used in MQTT topics and HA unique_ids, e.g. "living_room_tv_ab12". */
