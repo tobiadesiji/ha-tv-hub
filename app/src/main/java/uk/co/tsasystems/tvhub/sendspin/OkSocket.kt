@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit
 
 /** A WebSocket the TV opens to a Sendspin server (client-initiated connection), over OkHttp. */
 class OkSocket(url: String) : SpSocket {
-    private val queue = LinkedBlockingQueue<SpMessage>()
+    private val queue = LinkedBlockingQueue<SpMessage>(256)
     @Volatile private var closed = false
     private val ws: WebSocket
 
@@ -22,11 +22,11 @@ class OkSocket(url: String) : SpSocket {
             Request.Builder().url(url).build(),
             object : WebSocketListener() {
                 override fun onMessage(webSocket: WebSocket, text: String) {
-                    queue.put(SpMessage(true, text.toByteArray(Charsets.UTF_8), System.nanoTime() / 1000))
+                    enqueue(webSocket, SpMessage(true, text.toByteArray(Charsets.UTF_8), System.nanoTime() / 1000))
                 }
 
                 override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-                    queue.put(SpMessage(false, bytes.toByteArray(), System.nanoTime() / 1000))
+                    enqueue(webSocket, SpMessage(false, bytes.toByteArray(), System.nanoTime() / 1000))
                 }
 
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -41,10 +41,19 @@ class OkSocket(url: String) : SpSocket {
         )
     }
 
-    private fun end() {
+    // The stream is ordered. Reconnect on overload instead of playing an ever-growing backlog.
+    @Synchronized private fun enqueue(socket: WebSocket, message: SpMessage) {
+        if (!closed && !queue.offer(message)) {
+            end()
+            socket.cancel()
+        }
+    }
+
+    @Synchronized private fun end() {
         if (closed) return
         closed = true
-        queue.put(CLOSED)
+        queue.clear()
+        queue.offer(CLOSED)
     }
 
     override fun sendText(text: String) {

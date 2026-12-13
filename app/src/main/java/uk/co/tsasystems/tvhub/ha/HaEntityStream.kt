@@ -21,8 +21,8 @@ import uk.co.tsasystems.tvhub.core.Prefs
  * Live entity states over the HA WebSocket API (`subscribe_entities`), for the launcher tiles.
  * Only the entities passed to [watch] are subscribed, so traffic stays small.
  */
-object HaEntityStream {
-    private const val TAG = "HaEntityStream"
+class HaEntityStream {
+    private val TAG = "HaEntityStream"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _states = MutableStateFlow<Map<String, EntityState>>(emptyMap())
@@ -46,6 +46,8 @@ object HaEntityStream {
     @Synchronized
     fun stop() {
         active = false
+        generation++
+        _states.value = emptyMap()
         reconnectJob?.cancel()
         socket?.close(1000, null)
         socket = null
@@ -56,42 +58,49 @@ object HaEntityStream {
         reconnectJob?.cancel()
         socket?.close(1000, null)
         socket = null
-        if (!active || watched.isEmpty() || !Prefs.haConfigured) return
         val gen = ++generation
+        _states.value = emptyMap()
+        if (!active || watched.isEmpty() || !Prefs.haConfigured) return
         reconnectJob = scope.launch {
             delay(delayMs)
             open(gen)
         }
     }
 
+    @Synchronized
     private fun open(gen: Int) {
-        val wsUrl = Prefs.haUrl.replaceFirst("http", "ws") + "/api/websocket"
+        if (gen != generation || !active) return
+        val (base, token) = synchronized(Prefs) { Prefs.haUrl to Prefs.haToken }
+        if (base.isBlank() || token.isBlank()) return
+        val wsUrl = base.replaceFirst("http", "ws") + "/api/websocket"
         val req = Request.Builder().url(wsUrl).build()
         val ids = watched
-        socket = HaApi.http.newWebSocket(req, object : WebSocketListener() {
+        socket = HaApi.signInClient.newWebSocket(req, object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) {
+                synchronized(this@HaEntityStream) {
                 if (gen != generation) return
                 try {
-                    handle(webSocket, JSONObject(text), ids)
+                    handle(webSocket, JSONObject(text), ids, token)
                 } catch (e: Exception) {
                     Log.w(TAG, "Bad message", e)
+                }
                 }
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 Log.w(TAG, "WebSocket failed: ${t.message}")
-                if (gen == generation) reconnect(10_000)
+                synchronized(this@HaEntityStream) { if (gen == generation && active) reconnect(10_000) }
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                if (gen == generation && active) reconnect(10_000)
+                synchronized(this@HaEntityStream) { if (gen == generation && active) reconnect(10_000) }
             }
         })
     }
 
-    private fun handle(ws: WebSocket, msg: JSONObject, ids: Set<String>) {
+    private fun handle(ws: WebSocket, msg: JSONObject, ids: Set<String>, token: String) {
         when (msg.optString("type")) {
-            "auth_required" -> ws.send(JSONObject().put("type", "auth").put("access_token", Prefs.haToken).toString())
+            "auth_required" -> ws.send(JSONObject().put("type", "auth").put("access_token", token).toString())
             "auth_ok" -> ws.send(
                 JSONObject()
                     .put("id", 1)

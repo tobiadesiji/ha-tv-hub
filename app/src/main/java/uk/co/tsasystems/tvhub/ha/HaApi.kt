@@ -28,15 +28,18 @@ object HaApi {
         .pingInterval(30, TimeUnit.SECONDS)
         .build()
 
-    private fun request(path: String) = Request.Builder()
-        .url(Prefs.haUrl + path)
-        .header("Authorization", "Bearer ${Prefs.haToken}")
+    fun resource(target: String): Request.Builder = synchronized(Prefs) {
+        HaOrigin.resource(target, Prefs.haUrl, Prefs.haToken)
+    }
+
+    // A WebSocket authenticates after the handshake. Never follow a redirect with that token.
+    internal val signInClient = http.newBuilder().followRedirects(false).followSslRedirects(false).build()
 
     suspend fun callService(domain: String, service: String, data: JSONObject = JSONObject()): Boolean =
         withContext(Dispatchers.IO) {
             if (!Prefs.haConfigured) return@withContext false
             try {
-                val req = request("/api/services/$domain/$service")
+                val req = resource("/api/services/$domain/$service")
                     .post(data.toString().toRequestBody(JSON))
                     .build()
                 http.newCall(req).execute().use { it.isSuccessful }
@@ -49,7 +52,7 @@ object HaApi {
     suspend fun getState(entityId: String): EntityState? = withContext(Dispatchers.IO) {
         if (!Prefs.haConfigured || entityId.isBlank()) return@withContext null
         try {
-            http.newCall(request("/api/states/$entityId").get().build()).execute().use { resp ->
+            http.newCall(resource("/api/states/$entityId").get().build()).execute().use { resp ->
                 if (!resp.isSuccessful) return@use null
                 val o = JSONObject(resp.body?.string() ?: return@use null)
                 EntityState(o.getString("entity_id"), o.optString("state"), o.optJSONObject("attributes") ?: JSONObject())
@@ -64,7 +67,7 @@ object HaApi {
     fun templateBlocking(template: String): String? {
         if (!Prefs.haConfigured) return null
         return try {
-            val req = request("/api/template").post(JSONObject().put("template", template).toString().toRequestBody(JSON)).build()
+            val req = resource("/api/template").post(JSONObject().put("template", template).toString().toRequestBody(JSON)).build()
             http.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.string() else null }
         } catch (e: Exception) {
             Log.w(TAG, "template failed: ${e.message}")
@@ -76,7 +79,7 @@ object HaApi {
     suspend fun allStates(): List<EntityState> = withContext(Dispatchers.IO) {
         if (!Prefs.haConfigured) return@withContext emptyList()
         try {
-            http.newCall(request("/api/states").get().build()).execute().use { resp ->
+            http.newCall(resource("/api/states").get().build()).execute().use { resp ->
                 if (!resp.isSuccessful) return@use emptyList()
                 val a = org.json.JSONArray(resp.body?.string() ?: return@use emptyList())
                 (0 until a.length()).map { i ->
@@ -108,10 +111,7 @@ object HaApi {
     /** Fetches a URL from the HA host (used for launcher config). */
     suspend fun fetchText(url: String): String? = withContext(Dispatchers.IO) {
         try {
-            val builder = Request.Builder().url(url)
-            if (url.startsWith(Prefs.haUrl) && Prefs.haToken.isNotBlank()) {
-                builder.header("Authorization", "Bearer ${Prefs.haToken}")
-            }
+            val builder = resource(url)
             http.newCall(builder.build()).execute().use { if (it.isSuccessful) it.body?.string() else null }
         } catch (e: Exception) {
             Log.w(TAG, "fetch $url failed", e)

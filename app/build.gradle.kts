@@ -17,6 +17,7 @@ android {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64")
         }
         applicationId = "uk.co.tsasystems.tvhub"
+        buildConfigField("boolean", "PLAY_STORE", "false")
         minSdk = 26
         targetSdk = 35
         versionCode = System.getenv("TVHUB_VERSION_CODE")?.toIntOrNull() ?: 1
@@ -54,6 +55,20 @@ android {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("dev")
+            }
+        }
+        create("play") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            buildConfigField("boolean", "PLAY_STORE", "true")
+        }
+    }
+
+    sourceSets {
+        for (variant in listOf("debug", "release")) {
+            getByName(variant) {
+                java.srcDir("src/direct/java")
+                manifest.srcFile("src/direct/AndroidManifest.xml")
             }
         }
     }
@@ -110,6 +125,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-rtsp:1.5.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
+    implementation("androidx.media3:media3-datasource-okhttp:1.5.1")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
@@ -120,4 +136,6 @@ dependencies {
     implementation("com.google.ai.edge.litert:litert:1.4.1")
     implementation("org.bouncycastle:bcprov-jdk18on:1.79")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 }

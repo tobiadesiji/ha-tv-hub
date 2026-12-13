@@ -64,7 +64,11 @@ object Prefs {
         sp = context.applicationContext.getSharedPreferences("tvhub", Context.MODE_PRIVATE)
         if (!sp.contains(NODE_ID)) {
             val id = slug(deviceName).ifBlank { "tv" } + "_" + UUID.randomUUID().toString().take(4)
-            sp.edit().putString(NODE_ID, id).apply()
+            sp.edit().putString(NODE_ID, id)
+                .putString(HOME_OVERRIDE, "false")
+                .putString(LAUNCHER_CONFIG_JSON, """{"theme":"dusk"}""")
+                .putString("sendspin_unpaired_access", "false")
+                .apply()
         }
     }
 
@@ -73,6 +77,21 @@ object Prefs {
     private fun put(key: String, value: String) {
         sp.edit().putString(key, value).apply()
         _changes.tryEmit(key)
+    }
+
+    /** Rotate web sessions and persist both halves of a phone pairing in one edit. */
+    @Synchronized
+    fun pair(server: String, token: String) {
+        require(token.isNotBlank())
+        val editor = sp.edit().putString(HA_URL, server).putString(HA_TOKEN, token)
+            .remove("admin_secret")
+        if (haUrl.isNotBlank() && haUrl != server) {
+            // A broker inferred from the old server must not inherit its credentials.
+            if (str(MQTT_HOST).isBlank()) editor.remove(MQTT_USER).remove(MQTT_PASS)
+        }
+        editor.apply()
+        _changes.tryEmit(HA_URL)
+        _changes.tryEmit(HA_TOKEN)
     }
 
     var haUrl: String
@@ -170,7 +189,7 @@ object Prefs {
 
     /**
      * How the TV shows up in Home Assistant: "esphome" (ESPHome integration, no broker),
-     * "mqtt" (MQTT discovery) or "both". Default: ESPHome, plus MQTT if an MQTT login was set.
+     * "mqtt" (MQTT discovery), "both", or "none" (local controls only). Default: ESPHome, plus MQTT if an MQTT login was set.
      */
     var integration: String
         get() = str(INTEGRATION).trim().lowercase().ifBlank { if (mqttUser.isBlank()) "esphome" else "both" }

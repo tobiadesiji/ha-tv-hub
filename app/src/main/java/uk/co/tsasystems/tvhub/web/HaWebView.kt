@@ -26,16 +26,20 @@ object HaWebView {
         return if (u.port == -1) "$scheme://$host" else "$scheme://$host:${u.port}"
     }
 
+    fun clearSignIn(server: String) {
+        val previous = origin(server) ?: return
+        android.webkit.WebStorage.getInstance().deleteOrigin(previous)
+    }
+
     /** JS that stores the HA token for the frontend, only on the HA origin. */
-    private fun tokenScript(): String? {
-        if (!Prefs.haConfigured) return null
-        val origin = origin(Prefs.haUrl) ?: return null
+    private fun tokenScript(server: String, token: String, origin: String?): String? {
+        if (origin == null || token.isBlank()) return null
         val tokens = JSONObject()
-            .put("hassUrl", Prefs.haUrl)
+            .put("hassUrl", server)
             .put("clientId", "$origin/")
             .put("expires", 4_102_444_800_000L)
             .put("refresh_token", "")
-            .put("access_token", Prefs.haToken)
+            .put("access_token", token)
             .put("expires_in", 1800)
             .put("token_type", "Bearer")
         return """
@@ -45,7 +49,7 @@ object HaWebView {
                 var wanted = ${JSONObject.quote(tokens.toString())};
                 var cur = localStorage.getItem('hassTokens');
                 var parsed = cur ? JSON.parse(cur) : null;
-                if (!parsed || parsed.access_token !== ${JSONObject.quote(Prefs.haToken)}) {
+                if (!parsed || parsed.access_token !== ${JSONObject.quote(token)}) {
                   localStorage.setItem('hassTokens', wanted);
                 }
               } catch (e) {}
@@ -74,11 +78,14 @@ object HaWebView {
                   var ha = document.querySelector('home-assistant');
                   var main = q(ha && ha.shadowRoot, 'home-assistant-main');
                   var mr = main && main.shadowRoot;
-                  style(mr, 'tvhub-k1', 'ha-sidebar{display:none!important} ha-drawer{--mdc-drawer-width:0px!important}');
+                  style(mr, 'tvhub-k1',
+                    ':host,ha-drawer{--ha-sidebar-width:0px!important;--mdc-drawer-width:0px!important;--ha-top-app-bar-width:100%!important}' +
+                    'ha-sidebar{display:none!important}');
                   var drawer = q(mr, 'ha-drawer');
                   style(drawer && drawer.shadowRoot, 'tvhub-k2',
-                    '.mdc-drawer{display:none!important} .mdc-drawer-app-content{margin-left:0!important;padding-left:0!important}');
-                  if (drawer) drawer.style.setProperty('--mdc-drawer-width', '0px');
+                    '.sidebar-shell,.mdc-drawer,.mdc-drawer-scrim,wa-drawer{display:none!important}' +
+                    '.app-content,.mdc-drawer-app-content{margin-inline-start:0!important;padding-inline-start:0!important;width:100%!important}');
+                  if (drawer && drawer.open) drawer.open = false;
                   var panel = q(q(mr, 'partial-panel-resolver'), 'ha-panel-lovelace') || q(mr, 'ha-panel-lovelace');
                   var root = q(panel && panel.shadowRoot, 'hui-root');
                   var rr = root && root.shadowRoot;
@@ -88,7 +95,13 @@ object HaWebView {
                   if (root) root.style.setProperty('--header-height', '0px');
                 } catch (e) {}
               }
+              // Custom elements can upgrade after the page has loaded.
               apply();
+              if (window.customElements) {
+                ['home-assistant-main','ha-drawer','hui-root'].forEach(function(tag) {
+                  customElements.whenDefined(tag).then(function(){ requestAnimationFrame(apply); });
+                });
+              }
               setInterval(apply, 800);
             })();
         """.trimIndent()
@@ -109,15 +122,17 @@ object HaWebView {
         wv.isFocusable = true
         wv.isFocusableInTouchMode = true
 
-        val script = tokenScript()
+        val (server, token) = synchronized(Prefs) { Prefs.haUrl to Prefs.haToken }
+        val trustedOrigin = origin(server)
+        val script = tokenScript(server, token, trustedOrigin)
         val docStart = script != null && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
         if (docStart) {
-            WebViewCompat.addDocumentStartJavaScript(wv, script!!, setOf("*"))
+            WebViewCompat.addDocumentStartJavaScript(wv, script!!, setOf(trustedOrigin!!))
         }
 
         val kiosk = kioskScript()
         if (kiosk != null && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            WebViewCompat.addDocumentStartJavaScript(wv, "document.addEventListener('DOMContentLoaded', function(){ $kiosk });", setOf("*"))
+            WebViewCompat.addDocumentStartJavaScript(wv, "document.addEventListener('DOMContentLoaded', function(){ $kiosk });", setOf(trustedOrigin!!))
         }
 
         wv.webChromeClient = WebChromeClient()
@@ -135,11 +150,11 @@ object HaWebView {
             override fun onPageFinished(view: WebView, url: String) {
                 // Older WebViews without document-start scripts: if HA sent us to its login page,
                 // store the token and go back to where we were heading.
-                if (!docStart && script != null && url.contains("/auth/authorize") && !retriedAuth) {
+                if (!docStart && script != null && origin(url) == trustedOrigin && url.contains("/auth/authorize") && !retriedAuth) {
                     retriedAuth = true
                     val redirect = Uri.parse(url).getQueryParameter("redirect_uri")
                     view.evaluateJavascript(script) {
-                        view.loadUrl(redirect?.let { extractTarget(it) } ?: Prefs.haUrl)
+                        view.loadUrl(redirect?.takeIf { origin(it) == trustedOrigin }?.let { extractTarget(it) } ?: server)
                     }
                     return
                 }

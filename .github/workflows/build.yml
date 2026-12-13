@@ -65,8 +65,8 @@ jobs:
             echo "TVHUB_KEYSTORE_PATH=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
             echo "SIGNED_WITH=release" >> "$GITHUB_ENV"
             echo "Signing with the release key."
-          elif [ "$CHANNEL" = "stable" ]; then
-            echo "::error::Stable releases need the release key. Run scripts/create-release-key.command first."
+          elif [ "$CHANNEL" = "stable" ] || [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            echo "::error::Published builds require the release key. Check the TVHUB signing secrets."
             exit 1
           else
             echo "SIGNED_WITH=dev" >> "$GITHUB_ENV"
@@ -80,7 +80,25 @@ jobs:
           TVHUB_KEY_PASSWORD: ${{ secrets.TVHUB_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon testReleaseUnitTest assembleRelease
+          ./gradlew --no-daemon testReleaseUnitTest assembleRelease bundlePlay
+          # Guard the actual Play bundle, including the merged permissions from libraries.
+          python3 - <<'PY'
+          import glob, zipfile
+          from xml.etree import ElementTree
+          suites = [ElementTree.parse(f).getroot() for f in glob.glob("app/build/test-results/testReleaseUnitTest/TEST-*.xml")]
+          if not suites:
+              raise SystemExit("Release unit test reports missing")
+          for suite in suites:
+              print(f"Test suite {suite.get('name')} | tests {suite.get('tests')} | failures {suite.get('failures')} | errors {suite.get('errors')} | skipped {suite.get('skipped')}")
+          with zipfile.ZipFile("app/build/outputs/bundle/play/app-play.aab") as bundle:
+              manifest = bundle.read("base/manifest/AndroidManifest.xml")
+              for marker in (b"REQUEST_INSTALL_PACKAGES", b"UPDATE_PACKAGES_WITHOUT_USER_ACTION", b"InstallResultReceiver"):
+                  if marker in manifest:
+                      raise SystemExit("Unexpected Play manifest entry " + marker.decode())
+              for path in bundle.namelist():
+                  if path.endswith(".dex") and b"uk/co/tsasystems/tvhub/update/InstallResultReceiver;" in bundle.read(path):
+                      raise SystemExit("Unexpected GitHub installer in Play bundle")
+          PY
           # Every 64-bit native library must be aligned for 16 KB pages.
           READELF=$(ls "$ANDROID_HOME"/ndk/*/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf | tail -1)
           mkdir -p /tmp/apk && unzip -o -q app/build/outputs/apk/release/app-release.apk 'lib/*' -d /tmp/apk
@@ -108,6 +126,12 @@ jobs:
           path: |
             ha-tv-hub-*.apk
             version.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ha-tv-hub-play
+          path: app/build/outputs/bundle/play/app-play.aab
+          if-no-files-found: error
 
       - name: Publish the Beta build
         if: github.ref == 'refs/heads/main' && env.CHANNEL == 'beta' && github.event_name == 'push'
@@ -144,3 +168,54 @@ jobs:
             ha-tv-hub-*.apk
             ha-tv-hub-*.apk.sha256
             version.json
+
+  tv-smoke:
+    # Opt in by including [tv-smoke] in the PR description before pushing.
+    if: github.event_name == 'pull_request' && contains(github.event.pull_request.body, '[tv-smoke]')
+    needs: build
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ha-tv-hub-apk
+          path: build-apk
+      - name: Boot a disposable Android emulator and exercise the TV interface
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          mkdir -p tv-results
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          sdkmanager "platform-tools" "emulator" "system-images;android-34;default;x86_64" >/dev/null
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd --force --name hub --device pixel_2 --path "$ANDROID_AVD_HOME/hub.avd" --package "system-images;android-34;default;x86_64" <<<no
+          test -s "$ANDROID_AVD_HOME/hub.avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/hub.avd\ntarget=android-34\n' "$ANDROID_AVD_HOME" >"$ANDROID_AVD_HOME/hub.ini"
+          emulator -list-avds | grep -x hub
+          adb start-server
+          emulator -avd hub -no-boot-anim -no-snapshot -no-window -no-audio -gpu swiftshader -memory 3072 -cores 2 -skin 1280x720 -dpi-device 213 >tv-results/emulator.log 2>&1 &
+          emulator_pid=$!
+          trap 'tail -40 tv-results/emulator.log; timeout 5 adb logcat -d -b crash >tv-results/crashes.txt || true; timeout 5 adb emu kill || true' EXIT
+          python3 -m venv /tmp/hub-test
+          /tmp/hub-test/bin/pip install -q aiohttp imageio-ffmpeg
+          for attempt in {1..60}; do
+            kill -0 "$emulator_pid" || exit 1
+            if timeout 3 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
+            sleep 2
+          done
+          timeout 5 adb shell getprop sys.boot_completed | grep -q 1
+          /tmp/hub-test/bin/python scripts/tv-smoke.py build-apk/*.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tv-smoke
+          path: tv-results
+          retention-days: 7

@@ -310,11 +310,11 @@ class ScreensaverContent(private val context: Context) {
 
     /** What's playing on this TV, else on a Home Assistant media player. */
     private suspend fun nowPlaying(): Playing? {
-        val local = uk.co.tsasystems.tvhub.media.MediaWatcher.now.value
-        if (local.state == uk.co.tsasystems.tvhub.media.NowPlaying.State.PLAYING && local.title.isNotBlank()) {
+        val local = uk.co.tsasystems.tvhub.media.RoomPlayback.shown.value
+        if (local != null && local.state == uk.co.tsasystems.tvhub.media.NowPlaying.State.PLAYING) {
             val bmp = uk.co.tsasystems.tvhub.media.MediaWatcher.art.value
             return Playing(
-                local.title, local.artist, "On this TV" + if (local.appLabel.isNotBlank()) " · ${local.appLabel}" else "",
+                local.title, local.artist, (if (local.local) "On this TV" else "In this room") + if (local.appLabel.isNotBlank()) " · ${local.appLabel}" else "",
                 local.title + local.artUri + (bmp?.generationId ?: 0),
             ) { bmp ?: local.artUri.takeIf { it.startsWith("http") }?.let { loadBitmap(it) } }
         }
@@ -324,7 +324,11 @@ class ScreensaverContent(private val context: Context) {
         val pick = if (cfg.musicPlayers.isNotEmpty()) {
             cfg.musicPlayers.firstNotNullOfOrNull { id -> players.firstOrNull { it.entityId == id } }
         } else {
-            players.firstOrNull { it.attributes.optString("media_content_type") == "music" }
+            // Without chosen players, only speakers in this TV's room count.
+            val room = uk.co.tsasystems.tvhub.media.RoomPlayback.room
+            players.firstOrNull {
+                it.attributes.optString("media_content_type") == "music" && (room == null || it.entityId in room.players)
+            }
         } ?: return null
         val a = pick.attributes
         val picture = a.optString("entity_picture")
@@ -404,12 +408,8 @@ class ScreensaverContent(private val context: Context) {
     /** Downloads an image (HA paths with the TV's token), scaled down to about screen size. */
     private suspend fun loadBitmap(url: String): Bitmap? = withContext(Dispatchers.IO) {
         runCatching {
-            val full = if (url.startsWith("/")) Prefs.haUrl + url else url
-            val sep = if (full.contains('?')) '&' else '?'
-            val req = Request.Builder().url(if (cfg.mode == "image") "$full${sep}_t=${System.currentTimeMillis()}" else full)
-            if (url.startsWith("/") || (Prefs.haUrl.isNotBlank() && full.startsWith(Prefs.haUrl))) {
-                req.header("Authorization", "Bearer ${Prefs.haToken}")
-            }
+            val sep = if (url.contains('?')) '&' else '?'
+            val req = HaApi.resource(if (cfg.mode == "image") "$url${sep}_t=${System.currentTimeMillis()}" else url)
             val bytes = HaApi.http.newCall(req.build()).execute().use { r -> if (r.isSuccessful) r.body?.bytes() else null }
                 ?: return@runCatching null
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

@@ -37,8 +37,7 @@ object CameraCatalog {
         if (!force && System.currentTimeMillis() - loadedAt < 10 * 60_000L && cameras.isNotEmpty()) return false
         if (Prefs.haToken.isBlank()) return false
         return try {
-            val req = Request.Builder().url(Prefs.haUrl.trimEnd('/') + "/api/states")
-                .header("Authorization", "Bearer ${Prefs.haToken}").build()
+            val req = HaApi.resource("/api/states").build()
             val list = HaApi.http.newCall(req).execute().use { r ->
                 if (!r.isSuccessful) return false
                 val arr = JSONArray(r.body!!.string())
@@ -94,9 +93,7 @@ object CameraCatalog {
             return Prefs.cameraUrlTemplate.replace("{stream}", match).replace("{ha_host}", Prefs.haHost)
         }
         return try {
-            val res = HaAuth.wsAll(
-                Prefs.haToken,
-                listOf(JSONObject().put("type", "camera/stream").put("entity_id", entityId).put("format", "hls")),
+            val res = HaAuth.wsAll(listOf(JSONObject().put("type", "camera/stream").put("entity_id", entityId).put("format", "hls")),
             ).first() as? JSONObject
             res?.optString("url")?.takeIf { it.isNotBlank() }?.let { if (it.startsWith("http")) it else Prefs.haUrl.trimEnd('/') + it }
         } catch (e: Exception) {

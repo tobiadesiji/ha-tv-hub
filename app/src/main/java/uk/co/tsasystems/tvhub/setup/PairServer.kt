@@ -29,36 +29,53 @@ object PairingState {
  *
  * Every request must carry the one-time [code] shown in the QR code.
  */
-class PairServer(port: Int, private val selfBase: String, private val code: String) : NanoHTTPD(port) {
+class PairServer(
+    port: Int,
+    private val selfBase: String,
+    private val code: String,
+    private val addresses: () -> List<String>,
+) : NanoHTTPD(port) {
 
     companion object {
         private const val TAG = "PairServer"
     }
 
+    val attempt = PairAttempt { android.os.SystemClock.elapsedRealtime() }
+    val confirmation = MutableStateFlow<PairAttempt.Login?>(null)
+    private val expiresAt = android.os.SystemClock.elapsedRealtime() + 600_000L
     private val clientId get() = "$selfBase/"
     private val redirectUri get() = "$selfBase/callback"
 
     override fun serve(session: IHTTPSession): Response = try {
         route(session)
     } catch (e: Exception) {
-        Log.w(TAG, "Request failed", e)
-        page("Something went wrong", "<p>${esc(e.message ?: e.javaClass.simpleName)}</p><p><a href=\"/?code=$code\">Start again</a></p>")
+        Log.w(TAG, "Pairing failed: "+e.javaClass.simpleName)
+        page("Could not finish pairing", "<p>Check the address and confirm on the TV. Scan the code again to retry.</p>")
     }
 
     private fun route(s: IHTTPSession): Response {
+        if (android.os.SystemClock.elapsedRealtime() >= expiresAt || PairingState.done.value)
+            return page("Code expired", "<p>Reopen pairing on the TV.</p>")
         if (s.method == Method.POST) s.parseBody(HashMap())
         val p = s.parameters.mapValues { it.value.firstOrNull() ?: "" }
-        // HA sends the phone back to /callback with its own sign-in code in `code` and ours in `state`.
-        val given = if (s.uri == "/callback") p["state"] else p["code"]
-        if (given != code) {
+        if (s.uri == "/callback" && p["skip"] != "1") return callback(p)
+        if (s.uri == "/waiting") return waiting(p["state"].orEmpty())
+        if ((if (s.uri == "/callback") p["state"] else p["code"]) != code) {
             return NanoHTTPD.newFixedLengthResponse(Response.Status.FORBIDDEN, "text/plain", "Scan the QR code on the TV again.")
         }
         return when (s.uri) {
             "/" -> home()
             "/start" -> start(p)
             "/callback" -> callback(p)
-            "/mqtt" -> mqtt(p)
-            "/esphome" -> esphome()
+            "/mqtt" -> { require(s.method == Method.POST && Prefs.haConfigured); mqtt(p) }
+            "/local" -> {
+                require(s.method == Method.POST && Prefs.haConfigured)
+                Prefs.integration = "none"
+                PairingState.status.value = "Connected · Choose your room on the TV"
+                PairingState.done.value = true
+                page("Connected", "<p>Return to the TV to choose your room. You can enable remote control later in the admin page.</p>")
+            }
+            "/esphome" -> { require(s.method == Method.POST && Prefs.haConfigured); esphome() }
             else -> NanoHTTPD.newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "Not found")
         }
     }
@@ -68,6 +85,10 @@ class PairServer(port: Int, private val selfBase: String, private val code: Stri
     private fun home(): Response {
         PairingState.status.value = "Phone connected - sign in to Home Assistant on your phone"
         val signedIn = Prefs.haToken.isNotBlank()
+        val suggestions = addresses().joinToString("") { address ->
+            """<button class="nearby" type="button" onclick="this.form.elements.ha_url.value=this.textContent">""" +
+                esc(address) + "</button>"
+        }
         return page(
             "Connect ${esc(Prefs.deviceName)}",
             """
@@ -75,7 +96,8 @@ class PairServer(port: Int, private val selfBase: String, private val code: Stri
                which you can revoke later from your HA profile (Security &rarr; Long-lived access tokens).</p>
             <form method="get" action="/start">
               <input type="hidden" name="code" value="$code">
-              <label>Home Assistant address (as the TV reaches it)</label>
+              ${if (suggestions.isBlank()) "" else "<p>Found nearby · select only your own server</p>" + suggestions}
+              <label>Check or enter your Home Assistant address</label>
               <input name="ha_url" value="${esc(Prefs.haUrl.ifBlank { "http://homeassistant.local:8123" })}" inputmode="url" autocapitalize="off">
               <button type="submit">Sign in with Home Assistant</button>
             </form>
@@ -85,10 +107,17 @@ class PairServer(port: Int, private val selfBase: String, private val code: Stri
     }
 
     private fun start(p: Map<String, String>): Response {
-        val url = (p["ha_url"] ?: "").trim().trimEnd('/')
-        require(url.startsWith("http://") || url.startsWith("https://")) { "The address must start with http:// or https://" }
-        Prefs.haUrl = url
-        val authorize = HaAuth.authorizeUrl(url, clientId, redirectUri, code)
+        val login = attempt.begin(uk.co.tsasystems.tvhub.ha.HaOrigin.server(p["ha_url"].orEmpty()))
+        confirmation.value = login
+        return waiting(login.state)
+    }
+
+    private fun waiting(state: String): Response {
+        val login = attempt.poll(state) ?: return page(
+            "Confirm on the TV",
+            """<meta http-equiv="refresh" content="2;url=/waiting?state=$state"><p>Check the Home Assistant address on the TV and choose Connect.</p>""",
+        )
+        val authorize = HaAuth.authorizeUrl(login.server, clientId, redirectUri, login.state)
         PairingState.status.value = "Signing in on your phone…"
         // A plain page that sends the browser on with a GET. (A 307 redirect after a form POST makes the
         // browser POST to HA's sign-in page, which answers 405.)
@@ -105,16 +134,29 @@ class PairServer(port: Int, private val selfBase: String, private val code: Stri
         if (p["skip"] != "1") {
             val authCode = p["code"] ?: ""
             require(authCode.isNotBlank()) { "Home Assistant didn't send a sign-in code. Try again." }
+            val login = attempt.claim(p["state"].orEmpty())
             PairingState.status.value = "Creating this TV's access token…"
-            val token = createToken(authCode)
-            Prefs.haToken = token
+            val token = createToken(authCode, login.server)
+            attempt.finish(login) {
+                val oldServer = Prefs.haUrl
+                Prefs.pair(login.server, token)
+                if (oldServer.isNotBlank()) android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    runCatching { uk.co.tsasystems.tvhub.web.HaWebView.clearSignIn(oldServer) }
+                }
+            }
             PairingState.status.value = "Signed in to Home Assistant ✓  Finish on your phone"
         }
+        require(Prefs.haConfigured)
         if (p["skip"] != "1" || p["mqtt"] != "1") {
             return page(
                 "Signed in ✓",
                 """
-                <p>Last step: how should the TV appear in Home Assistant?</p>
+                <p>You can already control your home from the TV.</p>
+                <form method="post" action="/local">
+                  <input type="hidden" name="code" value="$code">
+                  <button type="submit">Finish without remote control</button>
+                </form>
+                <p>Optional · Add TV controls and voice to Home Assistant</p>
                 <form method="post" action="/esphome">
                   <input type="hidden" name="code" value="$code">
                   <button type="submit">Use the ESPHome integration (recommended)</button>
@@ -159,7 +201,7 @@ class PairServer(port: Int, private val selfBase: String, private val code: Stri
     }
 
     private fun mqtt(p: Map<String, String>): Response {
-        if (Prefs.integration == "esphome") Prefs.integration = "mqtt"
+        if (Prefs.integration != "both") Prefs.integration = "mqtt"
         Prefs.setRaw(Prefs.MQTT_HOST, p["mqtt_host"] ?: "")
         Prefs.setRaw(Prefs.MQTT_PORT, (p["mqtt_port"] ?: "").ifBlank { "1883" })
         Prefs.setRaw(Prefs.MQTT_USER, p["mqtt_user"] ?: "")
@@ -187,19 +229,18 @@ class PairServer(port: Int, private val selfBase: String, private val code: Stri
     // ------------------------------------------------------------------ HA auth
 
     /** Swaps the sign-in code for a session, creates a long-lived token, then ends the session. */
-    private fun createToken(authCode: String): String {
-        val session = HaAuth.exchange(authCode, clientId)
+    private fun createToken(authCode: String, server: String): String {
+        val session = HaAuth.exchange(authCode, clientId, server)
         try {
             val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.UK).format(Date())
-            return HaAuth.createLongLivedToken(session.accessToken, "HA TV Hub · ${Prefs.deviceName} · $stamp")
+            return HaAuth.createLongLivedToken(session.accessToken, "HA TV Hub · ${Prefs.deviceName} · $stamp", server)
         } finally {
-            HaAuth.revoke(session.refreshToken)
+            HaAuth.revoke(session.refreshToken, server)
         }
     }
 
     // ------------------------------------------------------------------ helpers
 
-    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
     private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
@@ -217,10 +258,15 @@ class PairServer(port: Int, private val selfBase: String, private val code: Stri
           label{display:block;margin:16px 0 6px;font-size:14px;color:#a9b6c9}
           input{width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #2a3a55;background:#121d31;color:#fff;font-size:16px}
           button{margin-top:22px;width:100%;padding:14px;border:0;border-radius:12px;background:#5ac8fa;color:#08111f;font-size:17px;font-weight:600}
+          .nearby{margin:0 0 6px;background:#233956;color:white;overflow-wrap:anywhere}
           a{color:#5ac8fa} .muted{color:#8796ad;font-size:14px}
           .brand{color:#5ac8fa;font-weight:600;letter-spacing:.02em}
         </style></head>
         <body><main><div class="brand">HA TV Hub</div><h1>$title</h1>$body</main></body></html>
         """.trimIndent(),
-    )
+    ).apply {
+        addHeader("X-Frame-Options", "DENY")
+        addHeader("Cache-Control", "no-store")
+        addHeader("Referrer-Policy", "no-referrer")
+    }
 }

@@ -4,7 +4,6 @@ import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
@@ -40,9 +39,7 @@ object RoomSummaries {
             {{ ns.d | tojson }}
         """.trimIndent()
         try {
-            val req = Request.Builder()
-                .url(Prefs.haUrl.trimEnd('/') + "/api/template")
-                .header("Authorization", "Bearer ${Prefs.haToken}")
+            val req = HaApi.resource("/api/template")
                 .post(JSONObject().put("template", template).toString().toRequestBody("application/json".toMediaType()))
                 .build()
             val text = HaApi.http.newCall(req).execute().use { r ->

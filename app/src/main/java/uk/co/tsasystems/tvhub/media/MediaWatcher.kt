@@ -28,6 +28,11 @@ data class NowPlaying(
     val canSkip: Boolean = false,
     /** Album art as a web address, when the app gives one (the bitmap is in [MediaWatcher.art]). */
     val artUri: String = "",
+    /**
+     * False when the app only mirrors playback happening somewhere else, such as Spotify showing a
+     * Spotify Connect speaker in another room. Those sessions say they play remotely.
+     */
+    val local: Boolean = true,
 ) {
     enum class State { IDLE, PLAYING, PAUSED }
 }
@@ -128,6 +133,7 @@ object MediaWatcher {
             canSkip = ((ps?.actions ?: 0) and (PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS)) != 0L,
             artUri = md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI) ?: md?.getString(MediaMetadata.METADATA_KEY_ART_URI)
                 ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI) ?: "",
+            local = c?.playbackInfo?.playbackType != MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE,
         )
         _art.value = md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: md?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)

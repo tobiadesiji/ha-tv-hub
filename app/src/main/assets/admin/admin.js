@@ -88,7 +88,7 @@ async function refreshStatus() {
     [s.links.esphome ? s.links.esphome_clients > 0 : s.links.mqtt_connected,
       s.links.esphome ? 'ESPHome' : 'MQTT',
       s.links.esphome ? (s.links.esphome_clients > 0 ? 'Home Assistant is connected' : 'Waiting for Home Assistant to connect') : (s.links.mqtt_connected ? 'Connected to the broker' : 'Not connected')],
-    [s.permissions.accessibility, 'Accessibility service', s.permissions.accessibility ? 'Home button, remote keys and live view' : 'Off: run the setup script again'],
+    [s.permissions.accessibility, 'Accessibility service', s.permissions.accessibility ? 'Home button, remote keys and live view' : 'Off · open TV Hub settings → Permissions'],
     [s.permissions.dpad, 'Remote keys', s.permissions.dpad ? 'D-pad and OK work' : 'Needs Android 13 and the accessibility service'],
   ];
   renderHealth($('#health'), health);
@@ -100,7 +100,7 @@ async function refreshStatus() {
   $('.dpad')?.classList.toggle('off', noA11y);
   $$('.keys [data-key="back"]').forEach((b) => b.classList.toggle('off', !s.permissions.accessibility));
   $('.dpad')?.setAttribute('title', noA11y ? 'Needs the accessibility service (Android 13 or newer)' : '');
-  renderHealth($('#perms'), (s.permission_list || []).map((p) => [p.granted, p.title, p.granted ? p.unlocks : `${p.unlocks} To turn it on: open setup on the TV, or run ${p.adb}`]));
+  renderHealth($('#perms'), (s.permission_list || []).map((p) => [p.granted, p.title, p.granted ? p.unlocks : `${p.unlocks} Open TV Hub settings → Permissions on your TV.`]));
   $('#device-line').textContent = `${s.device.model}, Android ${s.device.android}, app ${s.device.app_version}, ${s.device.ip || 'no network'}`;
   $('#token-line').textContent = s.ha.token
     ? 'This TV has its own Home Assistant token. Revoke it any time in your HA profile under Security.'
@@ -230,6 +230,7 @@ function initNow() {
 let layout = null;
 
 const THEMES = [
+  { id: 'dusk', name: 'Dusk', bg: 'linear-gradient(105deg,#091220,transparent),radial-gradient(circle at 72% 28%,#ffe4b7 0 6%,transparent 7%),linear-gradient(#263a62,#ffbc8c 38%,#474461 40%,#0a101e 72%)', card: '#192639', border: '1px solid #ffffff22', radius: '6px' },
   { id: 'classic', name: 'Classic', bg: 'linear-gradient(#0b1424, #060a12)', card: 'rgba(255,255,255,.16)', radius: '6px' },
   { id: 'glass', name: 'Glass', bg: 'radial-gradient(circle at 15% 20%, rgba(91,140,255,.6), transparent 55%), radial-gradient(circle at 85% 85%, rgba(255,143,177,.5), transparent 50%), linear-gradient(#2b3a55, #151b2b)', card: 'rgba(255,255,255,.22)', border: '1px solid rgba(255,255,255,.35)', radius: '8px' },
   { id: 'aurora', name: 'Aurora', bg: 'radial-gradient(circle at 20% 15%, rgba(52,211,153,.55), transparent 55%), radial-gradient(circle at 75% 10%, rgba(139,92,246,.5), transparent 50%), linear-gradient(#050b1a, #02040a)', card: 'rgba(255,255,255,.13)', border: '1px solid rgba(255,255,255,.16)', radius: '7px' },
@@ -890,6 +891,14 @@ async function initDevice() {
   });
 
   const renderUp = (u) => {
+    if (u.channel === 'play') {
+      const line = $('#up-line');
+      line.textContent = 'Installed version ' + u.current + '. Updates are managed by Google Play.';
+      for (const id of ['up-channel', 'up-auto', 'up-check']) {
+        $('#' + id).closest('.field-row, .checks, .actions').style.display = 'none';
+      }
+      return u;
+    }
     $('#up-channel').value = u.channel;
     $('#up-auto').checked = u.auto;
     let line = `Installed: ${u.current}.`;

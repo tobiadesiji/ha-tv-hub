@@ -229,10 +229,7 @@ object OverlayManager {
     private fun loadImage(url: String, into: ImageView) {
         thread(name = "overlay-image") {
             try {
-                val req = Request.Builder().url(if (url.startsWith("/")) Prefs.haUrl + url else url)
-                if (url.startsWith("/") || url.startsWith(Prefs.haUrl)) {
-                    req.header("Authorization", "Bearer ${Prefs.haToken}")
-                }
+                val req = HaApi.resource(url)
                 val bmp = HaApi.http.newCall(req.build()).execute().use { resp ->
                     resp.body?.byteStream()?.let { BitmapFactory.decodeStream(it) }
                 }
@@ -368,6 +365,7 @@ object OverlayManager {
     }
 
     fun closeAll() {
+        QuickControls.close()
         closeNotification()
         closeCamera()
     }

@@ -45,7 +45,6 @@ object AssistSettings {
         val token = Prefs.haToken
         require(token.isNotBlank()) { "The TV isn't signed in to Home Assistant" }
         val (pipelineList, registry, statesArr) = HaAuth.wsAll(
-            token,
             listOf(
                 JSONObject().put("type", "assist_pipeline/pipeline/list"),
                 JSONObject().put("type", "config/entity_registry/list"),
@@ -134,7 +133,7 @@ object AssistSettings {
             change(s.optJSONObject("pipeline"), w.optString("pipeline"))
         }
         change(current.optJSONObject("vad"), body.optString("vad"))
-        if (calls.isNotEmpty()) HaAuth.wsAll(Prefs.haToken, calls)
+        if (calls.isNotEmpty()) HaAuth.wsAll(calls)
         return load()
     }
 }

@@ -26,7 +26,7 @@ object HaAuth {
     }
 
     /** Swaps an authorisation code for a session. Blocking. */
-    fun exchange(code: String, clientId: String, haUrl: String = Prefs.haUrl): Session {
+    fun exchange(code: String, clientId: String, haUrl: String): Session {
         val req = Request.Builder()
             .url("$haUrl/auth/token")
             .post(
@@ -37,7 +37,7 @@ object HaAuth {
                     .build()
             )
             .build()
-        HaApi.http.newCall(req).execute().use { r ->
+        HaApi.signInClient.newCall(req).execute().use { r ->
             val body = r.body?.string() ?: ""
             require(r.isSuccessful) { "Home Assistant rejected the sign-in (${r.code}): $body" }
             val o = JSONObject(body)
@@ -46,10 +46,10 @@ object HaAuth {
     }
 
     /** Ends a session created by [exchange]. Best effort. */
-    fun revoke(refreshToken: String, haUrl: String = Prefs.haUrl) {
+    fun revoke(refreshToken: String, haUrl: String) {
         if (refreshToken.isBlank()) return
         runCatching {
-            HaApi.http.newCall(
+            HaApi.signInClient.newCall(
                 Request.Builder()
                     .url("$haUrl/auth/revoke")
                     .post(FormBody.Builder().add("token", refreshToken).build())
@@ -58,12 +58,12 @@ object HaAuth {
         }
     }
 
-    fun currentUser(accessToken: String, haUrl: String = Prefs.haUrl): User {
+    fun currentUser(accessToken: String, haUrl: String): User {
         val r = ws(accessToken, JSONObject().put("type", "auth/current_user"), haUrl) as JSONObject
         return User(r.optString("id"), r.optString("name"), r.optBoolean("is_admin"))
     }
 
-    fun createLongLivedToken(accessToken: String, name: String, haUrl: String = Prefs.haUrl): String {
+    fun createLongLivedToken(accessToken: String, name: String, haUrl: String): String {
         val r = ws(
             accessToken,
             JSONObject().put("type", "auth/long_lived_access_token").put("client_name", name).put("lifespan", 3650),
@@ -76,12 +76,14 @@ object HaAuth {
      * Runs several WebSocket commands on one connection and returns their results in order
      * (null where a command has no result). Blocking, 20 s timeout. Throws on the first failure.
      */
-    fun wsAll(accessToken: String, commands: List<JSONObject>, haUrl: String = Prefs.haUrl): List<Any?> {
+    fun wsAll(commands: List<JSONObject>): List<Any?> {
+        val (haUrl, accessToken) = synchronized(Prefs) { Prefs.haUrl to Prefs.haToken }
+        require(accessToken.isNotBlank() && haUrl.isNotBlank()) { "Pair the TV first" }
         val latch = CountDownLatch(1)
         val results = arrayOfNulls<Any>(commands.size)
         var received = 0
         var failure: String? = null
-        val socket = HaApi.http.newWebSocket(
+        val socket = HaApi.signInClient.newWebSocket(
             Request.Builder().url(haUrl.replaceFirst("http", "ws") + "/api/websocket").build(),
             object : WebSocketListener() {
                 override fun onMessage(webSocket: WebSocket, text: String) {
@@ -109,8 +111,11 @@ object HaAuth {
                 }
             },
         )
-        val finished = latch.await(20, TimeUnit.SECONDS)
-        socket.close(1000, null)
+        val finished = try {
+            latch.await(20, TimeUnit.SECONDS)
+        } finally {
+            socket.cancel()
+        }
         failure?.let { throw IllegalStateException(it) }
         if (!finished) throw IllegalStateException("Timed out talking to Home Assistant")
         return results.toList()
@@ -121,7 +126,7 @@ object HaAuth {
         val latch = CountDownLatch(1)
         var result: Any? = null
         var failure: String? = null
-        val socket = HaApi.http.newWebSocket(
+        val socket = HaApi.signInClient.newWebSocket(
             Request.Builder().url(haUrl.replaceFirst("http", "ws") + "/api/websocket").build(),
             object : WebSocketListener() {
                 override fun onMessage(webSocket: WebSocket, text: String) {

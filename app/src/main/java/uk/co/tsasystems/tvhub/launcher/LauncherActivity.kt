@@ -43,6 +43,7 @@ class LauncherActivity : ComponentActivity() {
         }
     }
 
+    private val stream = HaEntityStream()
     private val apps = MutableStateFlow<List<AppEntry>>(emptyList())
 
     private val packageReceiver = object : BroadcastReceiver() {
@@ -71,8 +72,9 @@ class LauncherActivity : ComponentActivity() {
             else Prefs.setInternal("setup_done", "1")
         }
 
-        // Back on the home screen does nothing.
-        onBackPressedDispatcher.addCallback(this) {}
+        onBackPressedDispatcher.addCallback(this) {
+            if (!uk.co.tsasystems.tvhub.setup.Permissions.isDefaultHome(this@LauncherActivity)) finish()
+        }
 
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED)
@@ -88,12 +90,12 @@ class LauncherActivity : ComponentActivity() {
                 try {
                     LauncherConfigStore.config.collect { cfg ->
                         val weather = cfg.weatherEntity ?: Prefs.weatherEntity.ifBlank { null }
-                        HaEntityStream.watch(
+                        stream.watch(
                             cfg.tiles.map { it.entity }.toSet() + cfg.glance.map { it.entity } + listOfNotNull(weather)
                         )
                     }
                 } finally {
-                    HaEntityStream.stop()
+                    stream.stop()
                 }
             }
         }
@@ -101,7 +103,7 @@ class LauncherActivity : ComponentActivity() {
         setContent {
             val config by LauncherConfigStore.config.collectAsState()
             val appList by apps.collectAsState()
-            val states by HaEntityStream.states.collectAsState()
+            val states by stream.states.collectAsState()
 
             TvHubTheme {
                 LauncherScreen(
@@ -116,6 +118,9 @@ class LauncherActivity : ComponentActivity() {
                     },
                     onDashboard = { path -> WebActivity.open(this, Prefs.haUrl + path) },
                     onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
+                    onQuickControls = { uk.co.tsasystems.tvhub.overlay.QuickControls.toggle(this) },
+                    onCameras = { startActivity(Intent(this, uk.co.tsasystems.tvhub.cameras.CamerasActivity::class.java)) },
+                    onRoomSetup = { uk.co.tsasystems.tvhub.setup.SetupActivity.open(this) },
                     onSystemSettings = {
                         CommandRouter.startActivity(this, Intent(Settings.ACTION_SETTINGS))
                     },
@@ -139,6 +144,11 @@ class LauncherActivity : ComponentActivity() {
         HubService.enableMicrophone(this)
         // Home Assistant's default entity icons (cached; refreshed daily).
         kotlin.concurrent.thread(isDaemon = true) { HaIcons.refresh() }
+    }
+
+    override fun onStop() {
+        uk.co.tsasystems.tvhub.overlay.QuickControls.closeFor(this)
+        super.onStop()
     }
 
     override fun onDestroy() {

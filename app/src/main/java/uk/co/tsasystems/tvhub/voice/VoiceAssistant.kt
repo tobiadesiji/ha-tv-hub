@@ -94,14 +94,38 @@ object VoiceAssistant {
         }
     }
 
+    @Volatile private var active = false
+    private val checkCapture = Runnable {
+        if (active && _phase.value == Phase.IDLE && capture?.isRunning != true) refresh()
+        else if (active) scheduleCheck()
+    }
+
+    private fun scheduleCheck() {
+        main.removeCallbacks(checkCapture)
+        if (active && detectors.isNotEmpty()) main.postDelayed(checkCapture, 15_000)
+    }
+
+    fun shutdown() {
+        active = false
+        main.removeCallbacksAndMessages(null)
+        finish(0)
+        stopCapture()
+        setDetectors(emptyList())
+        synchronized(detectorLock) {
+            frontend?.close()
+            frontend = null
+        }
+    }
+
     fun init(context: Context) {
         app = context.applicationContext
+        active = true
         main.post { refresh() }
     }
 
     /** Re-reads the voice settings: starts or stops the always-on wake word listener. */
     fun refresh() {
-        if (!::app.isInitialized) return
+        if (!active) return
         val want = Prefs.voiceEnabled && Prefs.wakeWordEnabled && Prefs.esphomeEnabled && AudioCapture.hasPermission(app)
         val ids = if (want) Prefs.wakeWords else emptyList()
         // Custom models HA offered are fetched first; refresh runs again once they're here.
@@ -121,6 +145,7 @@ object VoiceAssistant {
             setDetectors(emptyList())
             if (_phase.value == Phase.IDLE) stopCapture()
         }
+        scheduleCheck()
     }
 
     /** Reloads the wake word model (after a change of word or sensitivity). */
@@ -131,7 +156,7 @@ object VoiceAssistant {
 
     /** Restarts the microphone, e.g. once the service may use it in the background. */
     fun restartCapture() {
-        if (!::app.isInitialized || _phase.value != Phase.IDLE) return
+        if (!active || _phase.value != Phase.IDLE) return
         stopCapture()
         refresh()
     }
@@ -168,8 +193,8 @@ object VoiceAssistant {
             return
         }
         if (_phase.value != Phase.IDLE) return
-        val features = frontend?.process(samples, offset) ?: return
         synchronized(detectorLock) {
+            val features = frontend?.process(samples, offset) ?: return
             // Every model sees every frame; the first to fire wins. The phrase tells HA which
             // pipeline to run (Wake word 2 runs Assistant 2).
             var fired: WakeWordDetector? = null
@@ -187,7 +212,7 @@ object VoiceAssistant {
 
     /** Push-to-talk, the wake word, or HA's start_conversation all start here. */
     fun startListening(wakePhrase: String? = null) {
-        if (!::app.isInitialized) return
+        if (!active) return
         if (_phase.value == Phase.WAITING || _phase.value == Phase.LISTENING) return
         stopPlayback()
         val server = EspHomeServer.current
@@ -196,7 +221,7 @@ object VoiceAssistant {
             return
         }
         if (!AudioCapture.hasPermission(app)) {
-            showError("Microphone permission is missing - run the setup script again")
+            showError("Allow Microphone in Setup → Optional features")
             return
         }
         if (!ensureCapture(sessionOnly = detectors.isEmpty())) {
@@ -292,7 +317,7 @@ object VoiceAssistant {
 
     /** assist_satellite.announce / start_conversation. */
     fun announce(mediaId: String, text: String, preannounce: String, startConversation: Boolean) = main.post {
-        if (!::app.isInitialized) return@post
+        if (!active) return@post
         announcing = true
         announceThenListen = startConversation
         duck()

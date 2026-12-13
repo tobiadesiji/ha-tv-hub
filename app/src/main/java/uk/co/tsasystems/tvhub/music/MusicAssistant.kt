@@ -5,7 +5,6 @@ import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
@@ -58,7 +57,7 @@ object MusicAssistant {
     private fun configEntry(): String? {
         entryId?.let { return it }
         val res = runCatching {
-            HaAuth.wsAll(Prefs.haToken, listOf(JSONObject().put("type", "config_entries/get").put("domain", "music_assistant"))).first()
+            HaAuth.wsAll(listOf(JSONObject().put("type", "config_entries/get").put("domain", "music_assistant"))).first()
         }.getOrNull() as? JSONArray ?: return null
         for (i in 0 until res.length()) {
             val e = res.optJSONObject(i) ?: continue
@@ -68,9 +67,7 @@ object MusicAssistant {
     }
 
     private fun serviceResponse(service: String, data: JSONObject): JSONObject? = runCatching {
-        val req = Request.Builder()
-            .url(Prefs.haUrl.trimEnd('/') + "/api/services/music_assistant/$service?return_response")
-            .header("Authorization", "Bearer ${Prefs.haToken}")
+        val req = HaApi.resource("/api/services/music_assistant/$service?return_response")
             .post(data.toString().toRequestBody(JSON))
             .build()
         HaApi.http.newCall(req).execute().use { r ->
@@ -149,9 +146,7 @@ object MusicAssistant {
     fun play(item: Item, player: String?): Boolean {
         val target = player ?: return false
         return runCatching {
-            val req = Request.Builder()
-                .url(Prefs.haUrl.trimEnd('/') + "/api/services/music_assistant/play_media")
-                .header("Authorization", "Bearer ${Prefs.haToken}")
+            val req = HaApi.resource("/api/services/music_assistant/play_media")
                 .post(
                     JSONObject().put("entity_id", target).put("media_id", item.uri).put("media_type", item.mediaType)
                         .put("enqueue", "replace").toString().toRequestBody(JSON),
@@ -165,9 +160,7 @@ object MusicAssistant {
     fun control(service: String, extra: JSONObject = JSONObject()): Boolean {
         val target = _now.value?.entityId ?: tvPlayer() ?: return false
         return runCatching {
-            val req = Request.Builder()
-                .url(Prefs.haUrl.trimEnd('/') + "/api/services/media_player/$service")
-                .header("Authorization", "Bearer ${Prefs.haToken}")
+            val req = HaApi.resource("/api/services/media_player/$service")
                 .post(extra.put("entity_id", target).toString().toRequestBody(JSON))
                 .build()
             HaApi.http.newCall(req).execute().use { it.isSuccessful }
@@ -179,8 +172,7 @@ object MusicAssistant {
         val id = tvPlayer()
         if (id == null) { _now.value = null; return }
         val s = runCatching {
-            val req = Request.Builder().url(Prefs.haUrl.trimEnd('/') + "/api/states/$id")
-                .header("Authorization", "Bearer ${Prefs.haToken}").build()
+            val req = HaApi.resource("/api/states/$id").build()
             HaApi.http.newCall(req).execute().use { r -> if (r.isSuccessful) JSONObject(r.body!!.string()) else null }
         }.getOrNull() ?: return
         val a = s.optJSONObject("attributes") ?: JSONObject()
@@ -225,7 +217,7 @@ object MusicAssistant {
         Prefs.getRaw("ma_url").trim().takeIf { it.startsWith("http") }?.let { return it }
         // The add-on's sidebar panel, if there is one (signed in already, and the kiosk style hides the sidebar).
         val panels = runCatching {
-            HaAuth.wsAll(Prefs.haToken, listOf(JSONObject().put("type", "get_panels"))).first()
+            HaAuth.wsAll(listOf(JSONObject().put("type", "get_panels"))).first()
         }.getOrNull() as? JSONObject
         panels?.keys()?.forEach { key ->
             val p = panels.optJSONObject(key) ?: return@forEach

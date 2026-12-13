@@ -412,11 +412,12 @@
         </header>
         <div class="field-row">
           <label>TV name<input id="s-device_name"></label>
-          <label>Home Assistant address<input id="s-ha_url"></label>
+          <label>Home Assistant address<input id="s-ha_url" readonly>Change this on the TV using Pair with phone.</label>
         </div>
         <div class="field-row">
           <label>Link to Home Assistant
             <select id="s-integration">
+              <option value="none">No remote integration</option>
               <option value="esphome">ESPHome (recommended)</option>
               <option value="mqtt">MQTT</option>
               <option value="both">ESPHome and MQTT</option>

@@ -15,7 +15,6 @@ import fi.iki.elonen.NanoHTTPD
 import fi.iki.elonen.NanoHTTPD.IHTTPSession
 import fi.iki.elonen.NanoHTTPD.Method
 import fi.iki.elonen.NanoHTTPD.Response
-import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import uk.co.tsasystems.tvhub.BuildConfig
@@ -47,21 +46,21 @@ import javax.crypto.spec.SecretKeySpec
 /**
  * Remote admin: a web page served by the TV (default port 8124) to see and change everything from a
  * computer or phone. Sign-in is with a Home Assistant administrator account (HA's own login page), so
- * there is no separate password. Signing in on a TV that has no HA token yet also creates its token.
+ * there is no separate password. Pairing is initiated on the TV.
  */
 class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
 
     companion object {
         private const val TAG = "AdminServer"
         private const val COOKIE = "tvhub_admin"
-        private const val SESSION_DAYS = 30
+        private const val SESSION_SECONDS = 8 * 3600
 
         @Volatile
         var current: AdminServer? = null
             private set
     }
 
-    private data class Pending(val clientId: String, val redirectUri: String, val created: Long)
+    private data class Pending(val clientId: String, val server: String, val created: Long)
 
     private val pending = ConcurrentHashMap<String, Pending>()
     private val startedAt = SystemClock.elapsedRealtime()
@@ -188,6 +187,7 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
             }
             Method.GET to "update" -> json(uk.co.tsasystems.tvhub.update.Updater.toJson())
             Method.POST to "update" -> {
+                if (BuildConfig.PLAY_STORE) throw SecurityException("Updates are managed by Google Play")
                 if (body.has("channel")) Prefs.updateChannel = body.optString("channel")
                 if (body.has("auto")) Prefs.autoUpdate = body.optBoolean("auto")
                 when (body.optString("action")) {
@@ -217,7 +217,7 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
             }
             Method.GET to "ha/entities" -> json(haEntities())
             Method.GET to "ha/dashboards" -> {
-                val res = uk.co.tsasystems.tvhub.ha.HaAuth.wsAll(Prefs.haToken, listOf(JSONObject().put("type", "lovelace/dashboards/list"))).first() as? JSONArray ?: JSONArray()
+                val res = uk.co.tsasystems.tvhub.ha.HaAuth.wsAll(listOf(JSONObject().put("type", "lovelace/dashboards/list"))).first() as? JSONArray ?: JSONArray()
                 val out = JSONArray().put(JSONObject().put("path", "/lovelace").put("name", "Overview"))
                 for (i in 0 until res.length()) res.optJSONObject(i)?.let { d ->
                     out.put(JSONObject().put("path", "/" + d.optString("url_path")).put("name", d.optString("title")))
@@ -269,7 +269,7 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
                 json(kioskJson())
             }
             Method.GET to "ha/areas" -> {
-                val res = uk.co.tsasystems.tvhub.ha.HaAuth.wsAll(Prefs.haToken, listOf(JSONObject().put("type", "config/area_registry/list"))).first() as? JSONArray ?: JSONArray()
+                val res = uk.co.tsasystems.tvhub.ha.HaAuth.wsAll(listOf(JSONObject().put("type", "config/area_registry/list"))).first() as? JSONArray ?: JSONArray()
                 val out = JSONArray()
                 for (i in 0 until res.length()) res.optJSONObject(i)?.let { a -> out.put(JSONObject().put("area_id", a.optString("area_id")).put("name", a.optString("name"))) }
                 json(out)
@@ -322,29 +322,19 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
     private fun host(s: IHTTPSession): String = s.headers["host"] ?: "${Net.localIp(context)}:$listeningPort"
 
     private fun login(s: IHTTPSession): Response {
-        val q = s.parameters.mapValues { it.value.firstOrNull() ?: "" }
-        q["ha_url"]?.trim()?.trimEnd('/')?.takeIf { it.startsWith("http") }?.let { Prefs.haUrl = it }
-        if (Prefs.haUrl.isBlank()) {
-            return page(
-                "Connect to Home Assistant",
-                """
-                <p>This TV doesn't know your Home Assistant address yet.</p>
-                <form method="get" action="/auth/login">
-                  <label>Home Assistant address</label>
-                  <input name="ha_url" value="http://homeassistant.local:8123" autocapitalize="off">
-                  <button type="submit">Continue</button>
-                </form>
-                """.trimIndent(),
-            )
-        }
+        if (!Prefs.haConfigured) return page(
+            "Pair this TV first",
+            "<p>Open HA TV Hub settings on the TV and choose Pair with phone. Then return here to sign in.</p>",
+        )
+        val server = Prefs.haUrl
         // Housekeeping: forget sign-ins that were never finished.
         val now = System.currentTimeMillis()
         pending.entries.removeIf { now - it.value.created > 10 * 60_000 }
 
         val base = "http://${host(s)}"
         val state = randomToken(18)
-        pending[state] = Pending("$base/", "$base/auth/callback", now)
-        val authorize = HaAuth.authorizeUrl(Prefs.haUrl, "$base/", "$base/auth/callback", state)
+        pending[state] = Pending("$base/", server, now)
+        val authorize = HaAuth.authorizeUrl(server, "$base/", "$base/auth/callback", state)
         return redirectPage(authorize, "Opening Home Assistant…")
     }
 
@@ -354,27 +344,29 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
         val code = q["code"] ?: ""
         require(code.isNotBlank()) { "Home Assistant didn't send a sign-in code" }
 
-        val session = HaAuth.exchange(code, p.clientId)
+        require(System.currentTimeMillis() - p.created in 0L..600_000L && p.server == Prefs.haUrl && Prefs.haConfigured) {
+            "Sign-in expired. Please start again."
+        }
+        val session = HaAuth.exchange(code, p.clientId, p.server)
         try {
-            val user = HaAuth.currentUser(session.accessToken)
+            val user = HaAuth.currentUser(session.accessToken, p.server)
             if (!user.isAdmin) {
                 return page("Administrators only", "<p>${esc(user.name)} isn't a Home Assistant administrator.</p>")
             }
-            // A TV without its own token gets one now, so admin sign-in can also set the TV up.
-            if (Prefs.haToken.isBlank()) {
-                val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.UK).format(Date())
-                Prefs.haToken = HaAuth.createLongLivedToken(session.accessToken, "HA TV Hub · ${Prefs.deviceName} · $stamp")
+            val cookie = synchronized(Prefs) {
+                require(p.server == Prefs.haUrl && Prefs.haConfigured) { "Pairing changed. Sign in again." }
+                issueSession(user.name)
             }
-            val cookie = issueSession(user.name)
             return redirectPage("/", "Signed in").apply {
-                addHeader("Set-Cookie", "$COOKIE=$cookie; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}")
+                addHeader("Set-Cookie", "$COOKIE=$cookie; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_SECONDS}")
             }
         } finally {
-            HaAuth.revoke(session.refreshToken)
+            HaAuth.revoke(session.refreshToken, p.server)
         }
     }
 
     private fun logout(): Response = redirectPage("/", "Signed out").apply {
+        Prefs.setInternal("admin_secret", randomToken(32))
         addHeader("Set-Cookie", "$COOKIE=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0")
     }
 
@@ -394,7 +386,7 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
     }
 
     private fun issueSession(user: String): String {
-        val exp = System.currentTimeMillis() / 1000 + SESSION_DAYS * 86400L
+        val exp = System.currentTimeMillis() / 1000 + SESSION_SECONDS
         val payload = b64(JSONObject().put("u", user).put("exp", exp).toString().toByteArray())
         return "$payload.${sign(payload)}"
     }
@@ -405,7 +397,7 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
         if (parts.size != 2) return null
         if (!java.security.MessageDigest.isEqual(sign(parts[0]).toByteArray(), parts[1].toByteArray())) return null
         val o = runCatching { JSONObject(String(Base64.decode(parts[0], Base64.URL_SAFE or Base64.NO_WRAP))) }.getOrNull() ?: return null
-        if (o.optLong("exp") < System.currentTimeMillis() / 1000) return null
+        if (o.optLong("exp") - System.currentTimeMillis() / 1000 !in 1L..SESSION_SECONDS.toLong()) return null
         return o.optString("u").ifBlank { "admin" }
     }
 
@@ -545,6 +537,7 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
     private fun applySettings(body: JSONObject) {
         for (k in body.keys()) {
             when {
+                k == Prefs.HA_URL -> continue
                 k in adminKeys -> Prefs.setRaw(k, body.optString(k))
                 k == Prefs.MQTT_PASS && body.optString(k).isNotEmpty() -> Prefs.setRaw(k, body.optString(k))
                 k == "clear_ha_token" && body.optBoolean(k) -> Prefs.haToken = ""
@@ -558,7 +551,7 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
 
     private fun haEntities(): JSONArray {
         require(Prefs.haConfigured) { "This TV isn't signed in to Home Assistant" }
-        val req = Request.Builder().url("${Prefs.haUrl}/api/states").header("Authorization", "Bearer ${Prefs.haToken}").build()
+        val req = HaApi.resource("/api/states").build()
         val states = HaApi.http.newCall(req).execute().use { r ->
             require(r.isSuccessful) { "Home Assistant answered ${r.code}" }
             JSONArray(r.body?.string() ?: "[]")
@@ -604,7 +597,7 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
         require(body.optString("app") == "ha-tv-hub") { "Not an HA TV Hub export" }
         body.optJSONObject("settings")?.let { s ->
             // Device identity stays with each TV.
-            for (k in s.keys()) if (k in adminKeys && k != Prefs.DEVICE_NAME) Prefs.setRaw(k, s.optString(k))
+            for (k in s.keys()) if (k in adminKeys && k != Prefs.DEVICE_NAME && k != Prefs.HA_URL) Prefs.setRaw(k, s.optString(k))
         }
         body.optJSONObject("launcher")?.let { if (it.length() > 0) saveLauncher(it) }
         body.optJSONObject("screensaver")?.let { ScreensaverConfig.save(it) }

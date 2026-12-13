@@ -121,6 +121,7 @@ class HubService : LifecycleService() {
         startEspHome()
         uk.co.tsasystems.tvhub.voice.VoiceAssistant.init(applicationContext)
         startAdmin()
+        uk.co.tsasystems.tvhub.media.RoomPlayback.start(lifecycleScope, applicationContext)
 
         // Restart the bridge when connection settings change.
         lifecycleScope.launch {
@@ -228,7 +229,7 @@ class HubService : LifecycleService() {
                 if (uk.co.tsasystems.tvhub.overlay.CameraCatalog.refresh(force = true)) esphome?.refreshEntities()
             }
         }
-        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        if (!uk.co.tsasystems.tvhub.BuildConfig.PLAY_STORE) lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             delay(90_000L)
             while (true) {
                 val st = uk.co.tsasystems.tvhub.update.Updater.check()
@@ -255,7 +256,9 @@ class HubService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        uk.co.tsasystems.tvhub.overlay.QuickControls.close()
         runCatching { unregisterReceiver(screenReceiver) }
+        uk.co.tsasystems.tvhub.voice.VoiceAssistant.shutdown()
         uk.co.tsasystems.tvhub.sendspin.Sendspin.stop()
         esphome?.stop()
         esphome = null

@@ -1,0 +1,69 @@
+# Import in a new Home Assistant dashboard using the raw configuration editor.
+# Replace all example entity IDs and ESPHome action names from your own HA installation.
+# The quick controls button needs overlay access when another app is in front.
+title: HA TV Hub
+views:
+  - title: Televisions
+    path: televisions
+    icon: mdi:television
+    cards:
+      - type: vertical-stack
+        cards:
+          - type: entities
+            title: Living room
+            show_header_toggle: false
+            entities:
+              - entity: binary_sensor.living_room_tv_screen
+                name: Screen
+              - entity: sensor.living_room_tv_foreground_app
+                name: Current app
+              - entity: number.living_room_tv_volume
+                name: Volume
+          - type: horizontal-stack
+            cards:
+              - type: button
+                name: Quick controls
+                icon: mdi:tune-variant
+                tap_action:
+                  action: perform-action
+                  perform_action: esphome.living_room_tv_command
+                  data:
+                    json: '{"action":"quick_controls"}'
+              - type: button
+                name: Clear overlays
+                icon: mdi:close
+                tap_action:
+                  action: perform-action
+                  perform_action: esphome.living_room_tv_command
+                  data:
+                    json: '{"action":"close_overlays"}'
+      - type: vertical-stack
+        cards:
+          - type: entities
+            title: Bedroom
+            show_header_toggle: false
+            entities:
+              - entity: binary_sensor.bedroom_tv_screen
+                name: Screen
+              - entity: sensor.bedroom_tv_foreground_app
+                name: Current app
+              - entity: number.bedroom_tv_volume
+                name: Volume
+          - type: horizontal-stack
+            cards:
+              - type: button
+                name: Quick controls
+                icon: mdi:tune-variant
+                tap_action:
+                  action: perform-action
+                  perform_action: esphome.bedroom_tv_command
+                  data:
+                    json: '{"action":"quick_controls"}'
+              - type: button
+                name: Clear overlays
+                icon: mdi:close
+                tap_action:
+                  action: perform-action
+                  perform_action: esphome.bedroom_tv_command
+                  data:
+                    json: '{"action":"close_overlays"}'

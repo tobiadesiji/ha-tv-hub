@@ -200,6 +200,10 @@ class EspHomeServer(private val context: Context) {
                 Log.i(TAG, "Listening on $PORT as $deviceName")
                 while (!ss.isClosed) {
                     val s = ss.accept()
+                    if (clients.size >= 8) {
+                        s.close()
+                        continue
+                    }
                     s.tcpNoDelay = true
                     s.soTimeout = 120_000
                     Client(s).also { clients += it }.start()
@@ -430,10 +434,13 @@ class EspHomeServer(private val context: Context) {
                     output.flush()
                     return
                 }
+                // Discovery can run before key setup, but control requires a paired session.
+                provisioning = true
                 var preamble = first
                 while (!socket.isClosed) {
                     if (preamble != 0) break
                     val len = readVarint()
+                    require(len in 0..65535) { "Invalid ESPHome frame size" }
                     val type = readVarint()
                     val payload = ByteArray(len)
                     var read = 0
@@ -470,9 +477,11 @@ class EspHomeServer(private val context: Context) {
 
         // Writes go through one background thread: callers include the main thread (voice, buttons),
         // where Android forbids network I/O, and frames must stay in order.
-        private val writer = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
-            Thread(r, "esphome-writer").apply { isDaemon = true }
-        }
+        private val writer = java.util.concurrent.ThreadPoolExecutor(
+            1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+            java.util.concurrent.ArrayBlockingQueue<Runnable>(512),
+            java.util.concurrent.ThreadFactory { r -> Thread(r, "esphome-writer").apply { isDaemon = true } },
+        )
 
         fun close() {
             runCatching { socket.close() }
@@ -504,7 +513,7 @@ class EspHomeServer(private val context: Context) {
                     }
                 }
             } catch (e: java.util.concurrent.RejectedExecutionException) {
-                // connection already closed
+                close() // disconnected or too slow to keep up
             }
         }
 
@@ -585,7 +594,7 @@ class EspHomeServer(private val context: Context) {
                     android.os.Handler(android.os.Looper.getMainLooper()).post { uk.co.tsasystems.tvhub.voice.VoiceAssistant.refresh() }
                 }
                 VOICE_AUDIO -> Unit // TTS audio only comes with the SPEAKER feature, which we don't use
-                UPDATE_CMD -> if (msg.fixed32(1) == kUpdate) {
+                UPDATE_CMD -> if (!BuildConfig.PLAY_STORE && msg.fixed32(1) == kUpdate) {
                     when (msg.varint(2).toInt()) {
                         1 -> uk.co.tsasystems.tvhub.update.Updater.install()
                         2 -> kotlin.concurrent.thread(isDaemon = true) { uk.co.tsasystems.tvhub.update.Updater.check() }
@@ -802,7 +811,7 @@ class EspHomeServer(private val context: Context) {
                 base("screensaver_now_playing_position", "Screensaver now playing position", "").string(5, "mdi:arrange-bring-to-front")
                     .strings(6, uk.co.tsasystems.tvhub.screensaver.ScreensaverConfig.POSITIONS.values.toList()).enumValue(8, 1),
             )
-            send(LIST_UPDATE, base("app_update", "App update", "").enumValue(7, 1).string(8, "firmware"))
+            if (!BuildConfig.PLAY_STORE) send(LIST_UPDATE, base("app_update", "App update", "").enumValue(7, 1).string(8, "firmware"))
             if (Prefs.voiceEnabled) {
                 send(LIST_SWITCH, base("wake_word", "Wake word", "").string(5, "mdi:account-voice"))
             }
@@ -905,20 +914,22 @@ class EspHomeServer(private val context: Context) {
                 .joinToString(", ") { it.title }
                 .ifBlank { "None" }
             send(TEXT_SENSOR_STATE, ProtoWriter().fixed32(1, kMissing).string(2, missing.take(250)))
-            val up = uk.co.tsasystems.tvhub.update.Updater.state.value
-            val latest = up.latest?.takeIf { up.available }
-            send(
-                UPDATE_STATE,
-                ProtoWriter().fixed32(1, kUpdate)
-                    .bool(3, up.downloading)
-                    .bool(4, up.downloading)
-                    .float(5, up.progress.toFloat())
-                    .string(6, BuildConfig.VERSION_NAME)
-                    .string(7, latest?.versionName ?: BuildConfig.VERSION_NAME)
-                    .string(8, "HA TV Hub")
-                    .string(9, latest?.notes?.take(250) ?: "")
-                    .string(10, latest?.pageUrl ?: "https://github.com/tobiadesiji/ha-tv-hub/releases"),
-            )
+            if (!BuildConfig.PLAY_STORE) {
+                val up = uk.co.tsasystems.tvhub.update.Updater.state.value
+                val latest = up.latest?.takeIf { up.available }
+                send(
+                    UPDATE_STATE,
+                    ProtoWriter().fixed32(1, kUpdate)
+                        .bool(3, up.downloading)
+                        .bool(4, up.downloading)
+                        .float(5, up.progress.toFloat())
+                        .string(6, BuildConfig.VERSION_NAME)
+                        .string(7, latest?.versionName ?: BuildConfig.VERSION_NAME)
+                        .string(8, "HA TV Hub")
+                        .string(9, latest?.notes?.take(250) ?: "")
+                        .string(10, latest?.pageUrl ?: "https://github.com/tobiadesiji/ha-tv-hub/releases"),
+                )
+            }
             if (Prefs.voiceEnabled) send(SWITCH_STATE, ProtoWriter().fixed32(1, kWakeWord).bool(2, Prefs.wakeWordEnabled))
             send(TEXT_STATE, ProtoWriter().fixed32(1, kPopupTitle).string(2, Prefs.getRaw("popup_title")))
             send(SWITCH_STATE, ProtoWriter().fixed32(1, kKiosk).bool(2, uk.co.tsasystems.tvhub.kiosk.Kiosk.enabled))

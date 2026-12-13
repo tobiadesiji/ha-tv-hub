@@ -81,7 +81,8 @@ class AudioCapture(private val onFrame: (ShortArray, Int) -> Unit) {
                     var filled = 0
                     while (filled < buf.size && running) {
                         val n = record.read(buf, filled, buf.size - filled)
-                        if (n <= 0) break
+                        if (n < 0) error("Microphone read failed ($n)")
+                        if (n == 0) { Thread.sleep(10); continue }
                         filled += n
                     }
                     if (filled < buf.size) continue
@@ -89,7 +90,7 @@ class AudioCapture(private val onFrame: (ShortArray, Int) -> Unit) {
                     for (s in buf) sum += (s * s).toDouble()
                     level = (sqrt(sum / buf.size) / 6000.0).toFloat().coerceIn(0f, 1f)
                     var off = 0
-                    while (off + FRAME <= buf.size) {
+                    while (running && off + FRAME <= buf.size) {
                         onFrame(buf, off)
                         off += FRAME
                     }
@@ -99,6 +100,7 @@ class AudioCapture(private val onFrame: (ShortArray, Int) -> Unit) {
             } finally {
                 runCatching { record.stop() }
                 record.release()
+                level = 0f
                 running = false
             }
         }, "audio-capture").apply { priority = Thread.MAX_PRIORITY; start() }

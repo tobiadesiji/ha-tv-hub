@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
 import uk.co.tsasystems.tvhub.commands.CommandRouter
 import uk.co.tsasystems.tvhub.core.Prefs
 import java.net.Inet4Address
-import kotlin.random.Random
+import java.util.UUID
 
 /**
  * "Pair with your phone" screen: shows a QR code that opens [PairServer] on the phone.
@@ -37,10 +37,18 @@ class PairActivity : ComponentActivity() {
         private const val TAG = "PairActivity"
         private const val PORT = 8765
 
-        fun open(context: Context) = CommandRouter.startActivity(context, Intent(context, PairActivity::class.java))
+        fun open(context: Context) {
+            val intent = Intent(context, PairActivity::class.java)
+            if (context is android.app.Activity) context.startActivity(intent)
+            else CommandRouter.startActivity(context, intent)
+        }
     }
 
     private var server: PairServer? = null
+    private var discovery: HaDiscovery? = null
+    private var retryJob: kotlinx.coroutines.Job? = null
+    private var confirmJob: kotlinx.coroutines.Job? = null
+    private var dialog: android.app.AlertDialog? = null
     private lateinit var qr: ImageView
     private lateinit var urlText: TextView
     private lateinit var status: TextView
@@ -51,6 +59,7 @@ class PairActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
+        PairingState.done.value = false
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -72,8 +81,8 @@ class PairActivity : ComponentActivity() {
         column.addView(line("HA TV Hub", 16f, 180, bold = true).apply { setTextColor(Color.rgb(90, 200, 250)) })
         column.addView(line("Connect ${Prefs.deviceName.removeSuffix(" TV Hub")} to Home Assistant", 30f, bold = true, top = 6))
         column.addView(line("1.  Scan the code with your phone (same Wi-Fi as the TV)", 19f, 225, top = 26))
-        column.addView(line("2.  Sign in to Home Assistant on your phone", 19f, 225, top = 10))
-        column.addView(line("3.  Enter the MQTT login on the same page", 19f, 225, top = 10))
+        column.addView(line("2.  Confirm the server on this TV, then sign in on your phone", 19f, 225, top = 10))
+        column.addView(line("3.  Finish on your phone. TV remote control is optional.", 19f, 225, top = 10))
         urlText = line("", 16f, 150, top = 26)
         column.addView(urlText)
         status = line(PairingState.status.value, 20f, 255, bold = true, top = 26).apply {
@@ -110,29 +119,58 @@ class PairActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        retryJob?.cancel()
+        confirmJob?.cancel()
+        dialog?.dismiss()
+        dialog = null
+        discovery?.stop()
+        discovery = null
+        server?.attempt?.close()
         server?.stop()
         server = null
         super.onStop()
     }
 
     private fun startServer() {
+        qr.setImageDrawable(null)
+        urlText.text = ""
         val ip = localIp()
         if (ip == null) {
             PairingState.status.value = "The TV isn't on a network - check Wi-Fi or Ethernet"
+            retryJob = lifecycleScope.launch {
+                delay(3000)
+                startServer()
+            }
             return
         }
-        val code = (100000 + Random.nextInt(900000)).toString()
+        val code = UUID.randomUUID().toString()
+        val nearby = HaDiscovery(applicationContext)
+        discovery = nearby
+        nearby.start()
         PairingState.done.value = false
         PairingState.status.value = "Waiting for your phone…"
 
         for (port in PORT..PORT + 5) {
             try {
                 val base = "http://$ip:$port"
-                val s = PairServer(port, base, code)
+                val s = PairServer(port, base, code, nearby::addresses)
                 s.start(10_000, false)
                 server = s
+                confirmJob = lifecycleScope.launch {
+                    s.confirmation.collect { login ->
+                        dialog?.dismiss()
+                        if (login == null) return@collect
+                        dialog = android.app.AlertDialog.Builder(this@PairActivity)
+                            .setTitle("Connect to Home Assistant?")
+                            .setMessage("Check that this is your server before signing in.\n\n" + login.server)
+                            .setPositiveButton("Connect") { _, _ -> s.attempt.answer(login, true) }
+                            .setNegativeButton("Cancel") { _, _ -> s.attempt.answer(login, false) }
+                            .setOnCancelListener { s.attempt.answer(login, false) }
+                            .show()
+                    }
+                }
                 val url = "$base/?code=$code"
-                urlText.text = "Or open  $url"
+                urlText.text = "Code valid for 10 minutes · $ip"
                 qr.setImageBitmap(qrBitmap(url, dp(292)))
                 return
             } catch (e: Exception) {

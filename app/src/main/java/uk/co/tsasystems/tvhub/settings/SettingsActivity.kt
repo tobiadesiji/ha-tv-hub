@@ -1,7 +1,6 @@
 package uk.co.tsasystems.tvhub.settings
 
 import android.app.Activity
-import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
@@ -35,8 +34,6 @@ class SettingsActivity : Activity() {
 
     private val fields = listOf(
         Field(Prefs.DEVICE_NAME, "TV name", "Living Room TV"),
-        Field(Prefs.HA_URL, "Home Assistant URL", "http://192.168.1.128:8123"),
-        Field(Prefs.HA_TOKEN, "Long-lived access token", "From your HA profile > Security", secret = true),
         Field(Prefs.MQTT_HOST, "MQTT broker host", "Blank = same host as Home Assistant"),
         Field(Prefs.MQTT_PORT, "MQTT port", "1883"),
         Field(Prefs.MQTT_USER, "MQTT username", ""),
@@ -48,8 +45,7 @@ class SettingsActivity : Activity() {
         Field(Prefs.SCREENSAVER_MODE, "Screensaver mode (clock/url/dashboard)", "clock"),
         Field(Prefs.SCREENSAVER_URL, "Screensaver URL or dashboard path", "https://... or /lovelace/xmas"),
         Field(Prefs.WEATHER_ENTITY, "Weather entity", "weather.home"),
-        Field(Prefs.HOME_OVERRIDE, "Catch the Home button (true/false)", "true"),
-        Field(Prefs.INTEGRATION, "Home Assistant link (esphome / mqtt / both)", "esphome"),
+        Field(Prefs.INTEGRATION, "Home Assistant link (esphome / mqtt / both / none)", "esphome"),
         Field(Prefs.ADMIN_PORT, "Admin page port (0 = off)", "8124"),
     )
 
@@ -86,8 +82,18 @@ class SettingsActivity : Activity() {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             marginEnd = dp(8)
         })
+        button("Permissions") { uk.co.tsasystems.tvhub.setup.SetupActivity.openPermissions(this) }
         button("Save") { save() }
         button("Pair with phone") { PairActivity.open(this) }
+        button("Run setup") { uk.co.tsasystems.tvhub.setup.SetupActivity.open(this) }
+        button("Panel shortcut") {
+            val choices = arrayOf("Off", "Blue", "Green", "Yellow", "Red", "Menu")
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Quick controls · requires accessibility")
+                .setItems(choices) { _, i ->
+                    Prefs.setInternal("panel_key", choices[i].lowercase())
+                }.show()
+        }
         button("Test pop-up") {
             CommandRouter.run(this, JSONObject()
                 .put("action", "notify")
@@ -99,9 +105,7 @@ class SettingsActivity : Activity() {
             MqttBridge.current?.publishDiscovery()
             Toast.makeText(this, "Discovery re-sent", Toast.LENGTH_SHORT).show()
         }
-        button("Home app settings") { openSettings(Settings.ACTION_HOME_SETTINGS) }
-        button("Accessibility") { openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) }
-        column.addView(buttons)
+        column.addView(android.widget.HorizontalScrollView(this).apply { addView(buttons) })
 
         for (f in fields) {
             column.addView(TextView(this).apply {
@@ -131,6 +135,8 @@ class SettingsActivity : Activity() {
             addView(column)
         }
         setContentView(scroll)
+        // Start on a real action instead of the focusable ScrollView around the form.
+        if (savedInstanceState == null) buttons.getChildAt(0).requestFocus()
         refreshStatus()
     }
 
@@ -145,14 +151,6 @@ class SettingsActivity : Activity() {
         refreshStatus()
     }
 
-    private fun openSettings(action: String) {
-        try {
-            startActivity(Intent(action))
-        } catch (e: Exception) {
-            Toast.makeText(this, "Not available on this TV - use scripts/setup-tv.sh", Toast.LENGTH_LONG).show()
-        }
-    }
-
     private fun refreshStatus() {
         fun mark(ok: Boolean) = if (ok) "✓" else "✗"
         status.text = listOf(
@@ -161,7 +159,7 @@ class SettingsActivity : Activity() {
             "${mark(Prefs.adminPort > 0)} Admin page: http://${Net.localIp(this) ?: "<tv-ip>"}:${Prefs.adminPort}",
             "${mark(DeviceState.mqttConnected.value)} MQTT (tvhub/${Prefs.nodeId})",
             "${mark(DeviceState.accessibilityActive.value)} Accessibility service",
-            "${mark(Settings.canDrawOverlays(this))} Overlay permission",
+            "${mark(Settings.canDrawOverlays(this) || DeviceState.accessibilityActive.value)} Pop-ups",
         ).joinToString("     ")
     }
 
