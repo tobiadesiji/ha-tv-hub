@@ -44,6 +44,7 @@ object Prefs {
     const val REMOTE_EVENTS = "remote_events"
     const val REMOTE_CAPTURE = "remote_capture"
     const val DASHBOARD_KIOSK = "dashboard_kiosk"
+    const val DASHBOARD_ZOOM = "dashboard_zoom"
 
     /** Keys that can be provisioned/edited (string form). */
     val EDITABLE_KEYS = listOf(
@@ -51,7 +52,7 @@ object Prefs {
         DEVICE_NAME, NODE_ID, CAMERA_URL_TEMPLATE, LAUNCHER_CONFIG_URL,
         SCREENSAVER_MODE, SCREENSAVER_URL, WEATHER_ENTITY, HOME_OVERRIDE, INTEGRATION, ADMIN_PORT,
         VOICE_ENABLED, WAKE_WORD_ENABLED, WAKE_WORD, WAKE_WORDS, WAKE_SENSITIVITY, VOICE_REMOTE_KEY, VOICE_CHIME,
-        UPDATE_CHANNEL, AUTO_UPDATE, REMOTE_EVENTS, REMOTE_CAPTURE, DASHBOARD_KIOSK,
+        UPDATE_CHANNEL, AUTO_UPDATE, REMOTE_EVENTS, REMOTE_CAPTURE, DASHBOARD_KIOSK, DASHBOARD_ZOOM,
     )
 
     private lateinit var sp: SharedPreferences
@@ -255,6 +256,14 @@ object Prefs {
         set(v) = put(AUTO_UPDATE, v.toString())
 
     /** Hide Home Assistant's header and sidebar on dashboards shown on the TV. */
+    /**
+     * How large Home Assistant dashboards are drawn, in percent (100 = as the TV reports its screen).
+     * Lower values give the page more room, so a dashboard can fit more columns.
+     */
+    var dashboardZoom: Int
+        get() = str(DASHBOARD_ZOOM, "100").toIntOrNull()?.coerceIn(40, 150) ?: 100
+        set(v) = put(DASHBOARD_ZOOM, v.coerceIn(40, 150).toString())
+
     var dashboardKiosk: Boolean
         get() = bool(DASHBOARD_KIOSK, true)
         set(v) = put(DASHBOARD_KIOSK, v.toString())
@@ -294,6 +303,7 @@ object Prefs {
         AUTO_UPDATE -> autoUpdate.toString()
         REMOTE_EVENTS -> remoteEvents.toString()
         DASHBOARD_KIOSK -> dashboardKiosk.toString()
+        DASHBOARD_ZOOM -> dashboardZoom.toString()
         REMOTE_CAPTURE -> remoteCapture.joinToString(",")
         else -> getRaw(key)
     }

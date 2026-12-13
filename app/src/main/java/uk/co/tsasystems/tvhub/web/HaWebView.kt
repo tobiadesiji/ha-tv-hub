@@ -107,6 +107,33 @@ object HaWebView {
         """.trimIndent()
     }
 
+    /**
+     * Dashboard zoom: Home Assistant picks its number of columns from the page width, which on a
+     * 1080p TV is only about 960 CSS pixels (2 columns). Below 100%, the page is told it is wider
+     * (75% gives about 1280) and the TV scales it down to fit, so more columns appear.
+     */
+    private fun zoomScript(context: Context): String? {
+        val zoom = Prefs.dashboardZoom
+        if (zoom == 100) return null
+        val dm = context.resources.displayMetrics
+        val width = (maxOf(dm.widthPixels, dm.heightPixels) / dm.density * 100f / zoom).toInt()
+        return """
+            (function(){
+              var c = 'width=$width';
+              function fix(){
+                try {
+                  var m = document.querySelector('meta[name=viewport]');
+                  if (!m) { m = document.createElement('meta'); m.name = 'viewport'; (document.head || document.documentElement).appendChild(m); }
+                  if (m.getAttribute('content') !== c) m.setAttribute('content', c);
+                } catch (e) {}
+              }
+              fix();
+              document.addEventListener('DOMContentLoaded', fix);
+              window.addEventListener('load', function(){ fix(); setTimeout(fix, 1000); });
+            })();
+        """.trimIndent()
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     fun create(context: Context, onPageReady: ((String) -> Unit)? = null): WebView {
         val wv = WebView(context)
@@ -135,6 +162,11 @@ object HaWebView {
             WebViewCompat.addDocumentStartJavaScript(wv, "document.addEventListener('DOMContentLoaded', function(){ $kiosk });", setOf(trustedOrigin!!))
         }
 
+        val zoom = zoomScript(context)
+        if (zoom != null && trustedOrigin != null && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(wv, zoom, setOf(trustedOrigin))
+        }
+
         wv.webChromeClient = WebChromeClient()
         wv.webViewClient = object : WebViewClient() {
             private var retriedAuth = false
@@ -159,6 +191,7 @@ object HaWebView {
                     return
                 }
                 if (kiosk != null) view.evaluateJavascript(kiosk, null)
+                if (zoom != null && origin(url) == trustedOrigin) view.evaluateJavascript(zoom, null)
                 onPageReady?.invoke(url)
             }
         }

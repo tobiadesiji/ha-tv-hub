@@ -186,7 +186,7 @@
         <p class="sub" id="sp-token-box" hidden>Pairing token, for pairing by hand in Music Assistant: <code id="sp-token-text"></code></p>
 
         <h2>Music</h2>
-        <p class="sub">With Music Assistant in Home Assistant, the home screen gets Music rows: recently played albums, playlists and radio, plus a card that opens Music Assistant full screen. OK plays on the speaker below (or on this TV); hold OK to pick a speaker each time.</p>
+        <p class="sub">With Music Assistant in Home Assistant, the home screen gets Music rows: recently played albums, playlists and radio, plus a card that opens the music screen. OK opens an album or playlist (radio plays straight away) and plays on the speaker below, or on this TV; hold OK to pick a speaker each time.</p>
         <div class="field-row">
           <label>Play on<input id="l-music_player" list="ma-players" placeholder="This TV"></label>
           <label>This TV in Music Assistant<input id="m-tv_player" list="ma-players" placeholder="Found automatically"></label>
@@ -194,11 +194,42 @@
         </div>
         <datalist id="ma-players"></datalist>
         <p class="sub" id="m-note"></p>
+        <div class="field-row">
+          <label>When music plays on this TV
+            <select id="m-on_tv">
+              <option value="player">Show the full-screen player</option>
+              <option value="home">Stay on the home screen (shown in the music card)</option>
+            </select>
+          </label>
+        </div>
+        <h3>Whole queue</h3>
+        <p class="sub">Home Assistant only tells the TV the next song. To see the whole queue and jump to any song in it, give the TV a token from Music Assistant: in Music Assistant open your profile, create a long-lived token, and paste it here. It's stored on the TV and never shown again.</p>
+        <div class="field-row">
+          <label>Music Assistant token<input id="m-token" type="password" autocomplete="off" placeholder="Paste a long-lived token"></label>
+        </div>
+        <div class="actions">
+          <button class="btn" id="m-token-save">Save token</button>
+          <button class="btn ghost" id="m-token-clear">Remove token</button>
+        </div>
+        <p class="sub" id="m-token-status"></p>
 
         <h2>Dashboards</h2>
         <div id="l-dash" class="rows"></div>
         <button class="btn ghost" id="add-dash">Add dashboard</button>
         <div class="checks"><label class="check"><input type="checkbox" id="l-kiosk"> Hide Home Assistant's header and sidebar on the TV</label></div>
+        <div class="field-row">
+          <label>Dashboard size on this TV
+            <select id="dash-zoom">
+              <option value="100">100% (as the TV reports it)</option>
+              <option value="90">90%</option>
+              <option value="80">80%</option>
+              <option value="75">75% (fits 3 columns on most 1080p TVs)</option>
+              <option value="67">67%</option>
+              <option value="50">50%</option>
+            </select>
+          </label>
+        </div>
+        <p class="sub">Home Assistant chooses how many columns to show from the page width. Smaller sizes give it more room, so more columns fit; text and cards get smaller. Applies the next time a dashboard opens.</p>
         <p class="sub">On the TV, the arrows move a pointer, OK taps (hold for a long press), and pushing past the top or bottom of the screen scrolls. Channel up and down scroll a page at a time.</p>
 
         <h2>Apps</h2>

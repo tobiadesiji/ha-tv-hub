@@ -216,14 +216,7 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
                 ok()
             }
             Method.GET to "ha/entities" -> json(haEntities())
-            Method.GET to "ha/dashboards" -> {
-                val res = uk.co.tsasystems.tvhub.ha.HaAuth.wsAll(listOf(JSONObject().put("type", "lovelace/dashboards/list"))).first() as? JSONArray ?: JSONArray()
-                val out = JSONArray().put(JSONObject().put("path", "/lovelace").put("name", "Overview"))
-                for (i in 0 until res.length()) res.optJSONObject(i)?.let { d ->
-                    out.put(JSONObject().put("path", "/" + d.optString("url_path")).put("name", d.optString("title")))
-                }
-                json(out)
-            }
+            Method.GET to "ha/dashboards" -> json(dashboards())
             Method.GET to "sendspin" -> json(
                 uk.co.tsasystems.tvhub.sendspin.Sendspin.statusJson().apply {
                     if (q["reveal"] == "1") put("token", uk.co.tsasystems.tvhub.sendspin.Sendspin.pairingToken)
@@ -251,7 +244,16 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
             Method.POST to "music" -> {
                 if (body.has("tv_player")) Prefs.setInternal("ma_tv_player", body.optString("tv_player").trim())
                 if (body.has("url")) Prefs.setInternal("ma_url", body.optString("url").trim())
-                json(musicJson())
+                if (body.has("on_tv")) Prefs.setInternal(uk.co.tsasystems.tvhub.music.MusicAssistant.KEY_ON_TV,
+                    if (body.optString("on_tv") == "home") "home" else "player")
+                // The token is write-only here: it is never sent back to the page.
+                if (body.optBoolean("clear_token")) Prefs.setInternal(uk.co.tsasystems.tvhub.music.MaApi.KEY_TOKEN, "")
+                body.optString("token").trim().takeIf { it.isNotBlank() }?.let {
+                    Prefs.setInternal(uk.co.tsasystems.tvhub.music.MaApi.KEY_TOKEN, it)
+                }
+                json(musicJson().apply {
+                    if (body.has("token") || body.optBoolean("test")) put("api_status", uk.co.tsasystems.tvhub.music.MaApi.test())
+                })
             }
             Method.GET to "kiosk" -> json(kioskJson())
             Method.POST to "kiosk" -> {
@@ -447,6 +449,39 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
                 .put("volume", DeviceState.volumePercent.value ?: JSONObject.NULL))
     }
 
+    @Volatile private var dashCache: Pair<Long, JSONArray>? = null
+
+    /**
+     * Home Assistant's dashboards and their views, for the page's pickers:
+     * [{path, name, views: [{path, title}]}]. Cached for a minute.
+     */
+    private fun dashboards(): JSONArray {
+        dashCache?.let { (at, list) -> if (System.currentTimeMillis() - at < 60_000) return list }
+        val ws = uk.co.tsasystems.tvhub.ha.HaAuth
+        val res = ws.wsAll(listOf(JSONObject().put("type", "lovelace/dashboards/list"))).first() as? JSONArray ?: JSONArray()
+        val dashes = mutableListOf<Triple<String, String, String?>>(Triple("/lovelace", "Overview", null))
+        for (i in 0 until res.length()) res.optJSONObject(i)?.let { d ->
+            dashes += Triple("/" + d.optString("url_path"), d.optString("title").ifBlank { d.optString("url_path") }, d.optString("url_path"))
+        }
+        val out = JSONArray()
+        for ((path, name, urlPath) in dashes) {
+            val views = JSONArray()
+            // Auto-generated dashboards have no stored config; they just have no views listed.
+            val cfg = runCatching {
+                ws.wsAll(listOf(JSONObject().put("type", "lovelace/config").put("url_path", urlPath ?: JSONObject.NULL))).first() as? JSONObject
+            }.getOrNull()
+            cfg?.optJSONArray("views")?.let { v ->
+                for (i in 0 until v.length()) v.optJSONObject(i)?.let { view ->
+                    val sub = view.optString("path").ifBlank { i.toString() }
+                    views.put(JSONObject().put("path", "$path/$sub").put("title", view.optString("title").ifBlank { "View ${i + 1}" }))
+                }
+            }
+            out.put(JSONObject().put("path", path).put("name", name).put("views", views))
+        }
+        dashCache = System.currentTimeMillis() to out
+        return out
+    }
+
     private fun musicJson(): JSONObject {
         val ma = uk.co.tsasystems.tvhub.music.MusicAssistant
         val players = ma.players()
@@ -459,6 +494,8 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
             .put("tv_player_set", Prefs.getRaw("ma_tv_player"))
             .put("tv_entity", uk.co.tsasystems.tvhub.sendspin.Sendspin.name)
             .put("url", Prefs.getRaw("ma_url"))
+            .put("on_tv", ma.onTv)
+            .put("has_token", uk.co.tsasystems.tvhub.music.MaApi.hasToken)
     }
 
     private fun kioskJson() = uk.co.tsasystems.tvhub.kiosk.Kiosk.let { k ->
@@ -524,6 +561,7 @@ class AdminServer(private val context: Context, port: Int) : NanoHTTPD(port) {
         Prefs.DEVICE_NAME, Prefs.HA_URL, Prefs.INTEGRATION, Prefs.MQTT_HOST, Prefs.MQTT_PORT, Prefs.MQTT_USER,
         Prefs.MQTT_TLS, Prefs.CAMERA_URL_TEMPLATE, Prefs.LAUNCHER_CONFIG_URL, Prefs.SCREENSAVER_MODE,
         Prefs.SCREENSAVER_URL, Prefs.WEATHER_ENTITY, Prefs.HOME_OVERRIDE, Prefs.ADMIN_PORT, Prefs.DASHBOARD_KIOSK,
+        Prefs.DASHBOARD_ZOOM,
     )
 
     private fun settings(): JSONObject {

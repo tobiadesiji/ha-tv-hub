@@ -348,14 +348,18 @@ fun LauncherScreen(
 
                 "music" -> musicShelves.forEachIndexed { si, shelf ->
                     item {
-                        Section(if (si == 0) "Music · ${shelf.title}" else shelf.title, theme, if (si == 0) "Hold OK to choose a speaker" else null) {
+                        Section(if (si == 0) "Music · ${shelf.title}" else shelf.title, theme, if (si == 0) "Hold OK to play on a speaker" else null) {
                             if (si == 0) item {
                                 MusicOpenCard(theme, Modifier.initialFocus("music", 0)) {
                                     uk.co.tsasystems.tvhub.music.MusicActivity.open(context)
                                 }
                             }
                             itemsIndexed(shelf.items) { _, m ->
-                                MusicCard(m, theme, Modifier, onLongClick = { pickFor = m }) { playMusic(m, null) }
+                                MusicCard(m, theme, Modifier, onLongClick = { pickFor = m }) {
+                                    // Albums and playlists open first (their songs, Play, Add to queue); radio plays at once.
+                                    if (m.mediaType in setOf("album", "playlist", "artist")) uk.co.tsasystems.tvhub.music.MusicActivity.openItem(context, m)
+                                    else playMusic(m, null)
+                                }
                             }
                         }
                     }
@@ -623,8 +627,14 @@ private fun NowPlayingCard(np: uk.co.tsasystems.tvhub.media.NowPlaying, theme: H
         value = np.artUri.takeIf { it.startsWith("http") }?.let { ArtCache.load(it, 160) }
     }
     val art = sessionArt?.asImageBitmap() ?: uriArt
+    val ctx = LocalContext.current
     Surface(
-        onClick = { uk.co.tsasystems.tvhub.media.MediaWatcher.command("play_pause") },
+        // Music Assistant playing on this TV opens the player (with its queue); other apps just pause or play.
+        onClick = {
+            if (np.app == ctx.packageName) uk.co.tsasystems.tvhub.music.NowPlayingActivity.open(ctx)
+            else uk.co.tsasystems.tvhub.media.MediaWatcher.command("play_pause")
+        },
+        onLongClick = { uk.co.tsasystems.tvhub.media.MediaWatcher.command("play_pause") },
         modifier = Modifier.width(400.dp).height(84.dp),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(theme.radius)),
         colors = surfaceColors(theme),

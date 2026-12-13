@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -126,9 +127,14 @@ private fun NowPlayingScreen(onGone: () -> Unit) {
     }
     val haArt by produceState<ImageBitmap?>(null, ha?.image) { value = ha?.image?.let { uk.co.tsasystems.tvhub.launcher.ArtCache.load(it, 800) } }
     val art: ImageBitmap? = if (viaSendspin) ssArt?.asImageBitmap() else haArt
-    fun control(sendspin: () -> Unit, haService: String) {
-        if (viaSendspin) sendspin() else kotlin.concurrent.thread(isDaemon = true) { MusicAssistant.control(haService); MusicAssistant.refreshNow() }
+    // Sendspin carries the command when Music Assistant offers it there; otherwise Home Assistant sends it.
+    fun control(sendspin: () -> Unit, haService: String, sendspinCommand: String? = null) {
+        if (viaSendspin && (sendspinCommand == null || sendspinCommand in ss.commands)) sendspin()
+        else kotlin.concurrent.thread(isDaemon = true) { MusicAssistant.control(haService); MusicAssistant.refreshNow() }
     }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var queueFor by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    androidx.activity.compose.BackHandler(enabled = queueFor != null) { queueFor = null }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         art?.let {
@@ -175,17 +181,40 @@ private fun NowPlayingScreen(onGone: () -> Unit) {
                 val playFocus = remember { FocusRequester() }
                 Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
                     Control("mdi:skip-previous", 64) {
-                        control({ uk.co.tsasystems.tvhub.sendspin.Sendspin.previous() }, "media_previous_track")
+                        control({ uk.co.tsasystems.tvhub.sendspin.Sendspin.previous() }, "media_previous_track", "previous")
                     }
                     Control(if (np.playing) "mdi:pause" else "mdi:play", 84, Modifier.focusRequester(playFocus)) {
                         control({ uk.co.tsasystems.tvhub.sendspin.Sendspin.playPause() }, "media_play_pause")
                     }
-                    if (np.canSkip) Control("mdi:skip-next", 64) {
-                        control({ uk.co.tsasystems.tvhub.sendspin.Sendspin.next() }, "media_next_track")
+                    Control("mdi:skip-next", 64) {
+                        control({ uk.co.tsasystems.tvhub.sendspin.Sendspin.next() }, "media_next_track", "next")
+                    }
+                    Spacer(Modifier.width(24.dp))
+                    Control("mdi:playlist-music", 64) {
+                        kotlin.concurrent.thread(isDaemon = true) {
+                            val id = MusicAssistant.tvPlayer()
+                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                if (id != null) queueFor = id
+                                else android.widget.Toast.makeText(context, "Music Assistant hasn't paired with this TV yet", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                    Control("mdi:home", 64) {
+                        uk.co.tsasystems.tvhub.launcher.LauncherActivity.bringToFront(context)
+                        android.widget.Toast.makeText(context, "The music keeps playing", android.widget.Toast.LENGTH_SHORT).show()
+                        onGone()
                     }
                 }
+
                 LaunchedEffect(Unit) { runCatching { playFocus.requestFocus() } }
             }
+        }
+        queueFor?.let { id ->
+            QueuePanel(
+                id,
+                QueueColors(Color(0xF2101822), Color.White, Color.White.copy(alpha = 0.65f), Color(0xFF8AB4FF), Color.White.copy(alpha = 0.06f)),
+                onClose = { queueFor = null },
+            )
         }
     }
 }

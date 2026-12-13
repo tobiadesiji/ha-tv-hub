@@ -54,6 +54,7 @@ main { padding: 32px clamp(18px, 4vw, 48px) 120px; max-width: 1180px; min-width:
 .page-head h1 { font-size: 30px; margin: 0 0 6px; }
 .page-head p { color: var(--muted); margin: 0 0 26px; max-width: 64ch; }
 h2 { font-size: 18px; margin: 36px 0 10px; }
+h3 { font-size: 15px; margin: 22px 0 6px; }
 .sub { color: var(--muted); margin: -4px 0 12px; max-width: 64ch; }
 
 /* Now: TV + remote */

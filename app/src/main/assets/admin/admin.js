@@ -296,6 +296,19 @@ async function initHome() {
     const save = () => api('music', { tv_player: $('#m-tv_player').value.trim(), url: $('#m-url').value.trim() }).catch((e) => toast(e.message, true));
     $('#m-tv_player').addEventListener('change', save);
     $('#m-url').addEventListener('change', save);
+    $('#m-on_tv').value = m.on_tv || 'player';
+    $('#m-on_tv').addEventListener('change', () => api('music', { on_tv: $('#m-on_tv').value }).then(() => toast('Saved')).catch((e) => toast(e.message, true)));
+    const tokenStatus = (r) => { $('#m-token-status').textContent = r.api_status || (r.has_token ? 'A token is saved.' : 'No token: the TV shows only the next song.'); };
+    tokenStatus(m);
+    if (m.has_token) api('music', { test: true }).then(tokenStatus).catch(() => {});
+    $('#m-token-save').addEventListener('click', async () => {
+      const token = $('#m-token').value.trim();
+      if (!token) { toast('Paste the token first', true); return; }
+      try { const r = await api('music', { token }); $('#m-token').value = ''; tokenStatus(r); toast('Token saved'); } catch (e) { toast(e.message, true); }
+    });
+    $('#m-token-clear').addEventListener('click', async () => {
+      try { tokenStatus(await api('music', { clear_token: true })); toast('Token removed'); } catch (e) { toast(e.message, true); }
+    });
   }).catch(() => {});
   $('#add-room').addEventListener('click', () => { layout.rooms.push({ name: '', area: '', image: '', dashboard: '' }); renderRooms(true); });
   api('ha/areas').then((areas) => {
@@ -310,7 +323,14 @@ async function initHome() {
   $('#l-kiosk').addEventListener('change', async () => {
     try { await api('settings', { dashboard_kiosk: String($('#l-kiosk').checked) }); toast('Saved. Reopen the dashboard on the TV.'); } catch (e) { toast(e.message, true); }
   });
-  $('#add-dash').addEventListener('click', () => { layout.dashboards.push({ name: '', path: '/lovelace/' }); renderDashboards(true); });
+  $('#add-dash').addEventListener('click', () => { layout.dashboards.push({ name: '', path: '' }); renderDashboards(true); });
+  api('settings').then((st) => {
+    const z = String(st.dashboard_zoom || '100');
+    if (![...$('#dash-zoom').options].some((o) => o.value === z)) $('#dash-zoom').add(new Option(`${z}%`, z));
+    $('#dash-zoom').value = z;
+  }).catch(() => {});
+  $('#dash-zoom').addEventListener('change', () => api('settings', { dashboard_zoom: $('#dash-zoom').value })
+    .then(() => toast('Saved. Reopen the dashboard on the TV to see it.')).catch((e) => toast(e.message, true)));
   $('#save-home').addEventListener('click', saveHome);
 }
 
@@ -379,6 +399,52 @@ function tools(list, i, rerender) {
     box.append(b);
   }
   return box;
+}
+
+// ------------------------------------------------------------------ Dashboard picker
+
+let dashListP = null;
+const dashList = () => (dashListP ||= api('ha/dashboards').catch(() => { dashListP = null; return []; }));
+
+/**
+ * A list of Home Assistant's dashboards and their views, instead of typing a path.
+ * onPick(path, label) runs on every choice; "Type a path…" keeps paths the list doesn't have.
+ */
+function dashPicker(current, onPick) {
+  const sel = document.createElement('select');
+  sel.setAttribute('aria-label', 'Dashboard');
+  const fill = (list) => {
+    const cur = current || '';
+    let html = cur ? '' : '<option value="">Choose a dashboard…</option>';
+    let found = !cur;
+    for (const d of list) {
+      html += `<optgroup label="${esc(d.name)}">`;
+      html += `<option value="${esc(d.path)}" data-label="${esc(d.name)}">${esc(d.name)}</option>`;
+      if (d.path === cur) found = true;
+      for (const v of d.views || []) {
+        html += `<option value="${esc(v.path)}" data-label="${esc(d.name + ' · ' + v.title)}">${esc(d.name)} › ${esc(v.title)}</option>`;
+        if (v.path === cur) found = true;
+      }
+      html += '</optgroup>';
+    }
+    if (!found) html = `<option value="${esc(cur)}">${esc(cur)}</option>` + html;
+    html += '<option value="__custom__">Type a path…</option>';
+    sel.innerHTML = html;
+    sel.value = cur;
+  };
+  fill([]);
+  dashList().then(fill);
+  sel.addEventListener('change', () => {
+    if (sel.value === '__custom__') {
+      const typed = (window.prompt('Dashboard path, for example /lovelace/living-room', current || '/lovelace/') || '').trim();
+      if (typed) { current = typed; onPick(typed, ''); }
+      dashList().then(fill);
+      return;
+    }
+    current = sel.value;
+    onPick(sel.value, sel.selectedOptions[0]?.dataset.label || '');
+  });
+  return sel;
 }
 
 function input(value, placeholder, onInput, extra = {}) {
@@ -576,14 +642,16 @@ function renderDashboards(focusLast = false) {
     const row = document.createElement('div');
     row.className = 'row dash';
     const name = input(d.name, 'Name', (v) => (d.name = v));
-    const path = input(d.path, '/lovelace/living-room', (v) => (d.path = v));
+    const path = dashPicker(d.path, (v, label) => {
+      d.path = v;
+      if (!d.name && label) { d.name = label; name.value = label; }
+    });
     name.setAttribute('aria-label', 'Dashboard name');
-    path.setAttribute('aria-label', 'Dashboard path');
     row.append(name, path, tools(layout.dashboards, i, renderDashboards));
     box.append(row);
   });
   if (!layout.dashboards.length) box.innerHTML = '<p class="sub">No dashboards yet.</p>';
-  if (focusLast) $$('.row.dash input', box).at(-2)?.focus();
+  if (focusLast) $$('.row.dash select', box).at(-1)?.focus();
 }
 
 function renderApps(apps) {
@@ -672,6 +740,9 @@ async function initScreensaver() {
   for (const k of SS_FIELDS) { const el = $(`#ss-${k}`); if (el) el.value = String(s[k] ?? ''); }
   for (const k of SS_CHECKS) $(`#ss-${k}`).checked = !!s[k];
   $('#ss-url').value = s.url || '';
+  const ssPick = dashPicker(s.mode === 'dashboard' ? (s.url || '') : '', (v) => { $('#ss-url').value = v; });
+  ssPick.id = 'ss-dash-pick';
+  $('#ss-url').after(ssPick);
   $('#ss-photos').value = (s.photos || []).join('\n');
   $('#ss-weather').value = s.weather_entity || '';
   $('#ss-music_players').value = (s.music_players || []).join(', ');
@@ -721,6 +792,9 @@ function ssMode() {
   const labels = { image: 'Image address', web: 'Page address', dashboard: 'Dashboard path', camera: 'Or a full stream address (rtsp:// or .m3u8)' };
   $('#ss-url-label').textContent = labels[mode] || 'Address';
   $('#ss-url').placeholder = mode === 'dashboard' ? '/lovelace/xmas' : mode === 'image' ? '/api/frigate/notifications/…/snapshot.jpg' : 'https://…';
+  // Dashboards are picked from a list; other modes type an address.
+  const pick = $('#ss-dash-pick');
+  if (pick) { pick.hidden = mode !== 'dashboard'; $('#ss-url').hidden = mode === 'dashboard'; }
 }
 
 // ------------------------------------------------------------------ Pop-ups
@@ -817,9 +891,9 @@ async function initKiosk() {
   $('#k-page').value = k.page || '';
   const note = () => { $('#k-pin-note').textContent = k.has_pin ? 'A PIN is set. Type a new one to change it.' : 'No PIN yet: without one, holding Back for 3 seconds leaves kiosk mode.'; };
   note();
-  api('ha/dashboards').then((list) => {
-    $('#k-dashboards').innerHTML = list.map((d) => `<option value="${esc(d.path)}">${esc(d.name)}</option>`).join('');
-  }).catch(() => {});
+  // Pick from Home Assistant's dashboards; the text box stays for anything else.
+  $('#k-page').hidden = true;
+  $('#k-page').after(dashPicker(k.page || '', (v) => { $('#k-page').value = v; }));
   $('#save-kiosk').addEventListener('click', async () => {
     try {
       const body = { enabled: $('#k-enabled').checked, page: $('#k-page').value.trim() };

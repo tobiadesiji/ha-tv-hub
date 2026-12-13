@@ -21,11 +21,15 @@ import uk.co.tsasystems.tvhub.web.WebActivity
  */
 object MusicAssistant {
     private const val TAG = "MusicAssistant"
+
+    /** What the TV does when music starts playing on it: "player" (full screen) or "home" (stay, show the card). */
+    const val KEY_ON_TV = "music_on_tv"
+    val onTv: String get() = if (Prefs.getRaw(KEY_ON_TV) == "home") "home" else "player"
     private val JSON = "application/json".toMediaType()
 
     data class Item(val uri: String, val mediaType: String, val name: String, val subtitle: String, val image: String?)
     data class Shelf(val title: String, val items: List<Item>)
-    data class Player(val entityId: String, val name: String)
+    data class Player(val entityId: String, val name: String, val model: String = "", val maker: String = "", val queue: String = "")
 
     /** What a Music Assistant player is playing (used for this TV's now-playing screen). */
     data class Now(
@@ -168,6 +172,8 @@ object MusicAssistant {
         val positionAtMs: Long,
         val upNext: Item?,
         val queueSize: Int,
+        val queueId: String = "",
+        val currentIndex: Int = -1,
     ) { val playing get() = state == "playing" }
 
     fun speaker(target: String): Speaker? {
@@ -198,6 +204,8 @@ object MusicAssistant {
                 .getOrDefault(System.currentTimeMillis()),
             upNext = parseItem(q?.optJSONObject("next_item")?.optJSONObject("media_item")),
             queueSize = q?.optInt("items") ?: 0,
+            queueId = q?.optString("queue_id")?.ifBlank { null } ?: a.optString("active_queue"),
+            currentIndex = q?.optInt("current_index", -1) ?: -1,
         )
     }
 
@@ -227,14 +235,14 @@ object MusicAssistant {
         val t = """
             {% set ns = namespace(l=[]) %}
             {% for e in integration_entities('music_assistant') | select('match', 'media_player[.]') %}
-              {% set ns.l = ns.l + [[e, state_attr(e, 'friendly_name') or e]] %}
+              {% set ns.l = ns.l + [[e, state_attr(e, 'friendly_name') or e, device_attr(e, 'model') or '', device_attr(e, 'manufacturer') or '', state_attr(e, 'active_queue') or '']] %}
             {% endfor %}
             {{ ns.l | tojson }}
         """.trimIndent()
         val text = HaApi.templateBlocking(t) ?: return players
         players = runCatching {
             val a = JSONArray(text)
-            (0 until a.length()).map { val p = a.getJSONArray(it); Player(p.getString(0), p.getString(1)) }
+            (0 until a.length()).map { val p = a.getJSONArray(it); Player(p.getString(0), p.getString(1), p.optString(2), p.optString(3), p.optString(4)) }
         }.getOrDefault(players)
         playersAt = System.currentTimeMillis()
         return players
@@ -248,7 +256,12 @@ object MusicAssistant {
         val name = Prefs.deviceName.removeSuffix(" TV Hub").trim().lowercase()
         if (name.isBlank()) return null
         val wanted = setOf(name, "$name media", "$name tv", "$name tv media")
-        return players().firstOrNull { it.name.lowercase().trim() in wanted }?.entityId
+        val all = players()
+        all.firstOrNull { it.name.lowercase().trim() in wanted }?.let { return it.entityId }
+        // Music Assistant keeps the name a speaker first had ("Chromecast"); the TV's own model then
+        // identifies it, as long as no other speaker shares it.
+        val sameModel = all.filter { it.model.equals(android.os.Build.MODEL, true) && it.maker.equals(android.os.Build.MANUFACTURER, true) }
+        return sameModel.singleOrNull()?.entityId
     }
 
     /** Where the Music row plays: the chosen speaker, else this TV. */

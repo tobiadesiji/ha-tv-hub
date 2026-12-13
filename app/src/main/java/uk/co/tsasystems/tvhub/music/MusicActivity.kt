@@ -110,12 +110,26 @@ class MusicActivity : ComponentActivity() {
                     .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             )
         }
+
+        /** Opens one album, playlist or artist; Back returns to where it was opened from. */
+        fun openItem(context: Context, item: Item) {
+            CommandRouter.startActivity(
+                context,
+                Intent(context, MusicActivity::class.java)
+                    .putExtra("uri", item.uri).putExtra("type", item.mediaType).putExtra("name", item.name)
+                    .putExtra("subtitle", item.subtitle).putExtra("image", item.image),
+            )
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val start = intent.getStringExtra(EXTRA_SECTION) ?: "home"
-        setContent { TvHubTheme { MusicScreen(start, onExit = { finish() }) } }
+        val item = intent.getStringExtra("uri")?.let { uri ->
+            Item(uri, intent.getStringExtra("type").orEmpty(), intent.getStringExtra("name").orEmpty(),
+                intent.getStringExtra("subtitle").orEmpty(), intent.getStringExtra("image"))
+        }
+        setContent { TvHubTheme { MusicScreen(start, item, onExit = { finish() }) } }
     }
 }
 
@@ -163,13 +177,16 @@ private sealed interface Page {
 }
 
 @Composable
-private fun MusicScreen(start: String, onExit: () -> Unit) {
+private fun MusicScreen(start: String, openItem: Item?, onExit: () -> Unit) {
     val config by LauncherConfigStore.config.collectAsState()
     val theme = remember(config.theme, config.accent) { HubTheme.byId(config.theme).withAccent(config.accent) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val stack = remember { mutableStateListOf<Page>(Page.Browse(start.takeIf { s -> SECTIONS.any { it.id == s } } ?: "home")) }
+    val stack = remember {
+        mutableStateListOf<Page>(Page.Browse(start.takeIf { s -> SECTIONS.any { it.id == s } } ?: "home"))
+            .apply { openItem?.let { add(Page.Detail(it)) } }
+    }
     val page = stack.last()
     val section = (stack.last { it is Page.Browse } as Page.Browse).section
     val libraries = remember { HashMap<String, Library>() }
@@ -246,6 +263,8 @@ private fun MusicScreen(start: String, onExit: () -> Unit) {
 
     BackHandler {
         when {
+            // Opened straight onto an album or playlist from the home screen: Back goes back there.
+            openItem != null && stack.size == 2 && stack.last() == Page.Detail(openItem) -> onExit()
             stack.size > 1 -> stack.removeAt(stack.lastIndex)
             !railHasFocus -> runCatching { railFocus.requestFocus() }
             else -> onExit()
@@ -599,6 +618,7 @@ private fun NowPage(target: String?, targetName: String, theme: HubTheme, entry:
         return
     }
     var sp by remember(target) { mutableStateOf<MusicAssistant.Speaker?>(null) }
+    var showQueue by remember { mutableStateOf(false) }
     var poke by remember { mutableIntStateOf(0) }
     LaunchedEffect(target, poke) {
         while (true) {
@@ -619,6 +639,7 @@ private fun NowPage(target: String?, targetName: String, theme: HubTheme, entry:
     val art by produceState(s?.image?.let { ArtCache.cached(it, 640) }, s?.image) {
         value = s?.image?.let { ArtCache.load(it, 640) }
     }
+    Box(Modifier.fillMaxSize()) {
     Row(Modifier.fillMaxSize().padding(horizontal = 56.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(340.dp).clip(RoundedCornerShape(20.dp)).background(theme.card), contentAlignment = Alignment.Center) {
             val a = art
@@ -670,8 +691,16 @@ private fun NowPage(target: String?, targetName: String, theme: HubTheme, entry:
                 TrackRow(null, next, theme, Modifier.fillMaxWidth(0.8f), { send("media_next_track") }) {}
             }
             Spacer(Modifier.height(18.dp))
-            ActionButton("Change speaker", "mdi:speaker-multiple", theme) { pickSpeaker() }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ActionButton("Queue", "mdi:playlist-music", theme) { showQueue = true }
+                ActionButton("Change speaker", "mdi:speaker-multiple", theme) { pickSpeaker() }
+            }
         }
+    }
+    if (showQueue) {
+        BackHandler { showQueue = false }
+        QueuePanel(target, QueueColors(theme.card.copy(alpha = 1f), theme.text, theme.muted, theme.accent, theme.text.copy(alpha = 0.06f))) { showQueue = false }
+    }
     }
     LaunchedEffect(Unit) { delay(200); runCatching { entry.requestFocus() } }
 }

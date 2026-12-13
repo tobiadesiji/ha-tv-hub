@@ -149,7 +149,9 @@ class HubService : LifecycleService() {
                 if (now && !was) {
                     delay(1500)
                     val fg = DeviceState.foregroundPackage.value.orEmpty()
-                    if (DeviceState.screenOn.value && !uk.co.tsasystems.tvhub.kiosk.Kiosk.locked && (fg.isBlank() || fg == packageName)) {
+                    if (uk.co.tsasystems.tvhub.music.MusicAssistant.onTv == "player" &&
+                        DeviceState.screenOn.value && !uk.co.tsasystems.tvhub.kiosk.Kiosk.locked && (fg.isBlank() || fg == packageName)
+                    ) {
                         uk.co.tsasystems.tvhub.music.NowPlayingActivity.open(this@HubService)
                     }
                 }
@@ -165,7 +167,8 @@ class HubService : LifecycleService() {
                 if (uk.co.tsasystems.tvhub.media.UrlPlayer.state.value != uk.co.tsasystems.tvhub.media.UrlPlayer.State.PLAYING) return@collect
                 withContext(Dispatchers.IO) { uk.co.tsasystems.tvhub.music.MusicAssistant.refreshNow() }
                 val fg = DeviceState.foregroundPackage.value.orEmpty()
-                if (uk.co.tsasystems.tvhub.music.MusicAssistant.now.value != null && DeviceState.screenOn.value &&
+                if (uk.co.tsasystems.tvhub.music.MusicAssistant.onTv == "player" &&
+                    uk.co.tsasystems.tvhub.music.MusicAssistant.now.value != null && DeviceState.screenOn.value &&
                     !uk.co.tsasystems.tvhub.kiosk.Kiosk.locked && (fg.isBlank() || fg == packageName)
                 ) {
                     uk.co.tsasystems.tvhub.music.NowPlayingActivity.open(this@HubService)
