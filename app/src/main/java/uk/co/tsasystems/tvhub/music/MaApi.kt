@@ -11,12 +11,10 @@ import uk.co.tsasystems.tvhub.ha.HaApi
 
 /**
  * Music Assistant's own API, for what Home Assistant doesn't pass on: the whole queue of a player
- * and jumping to a song in it.
- *
- * When Music Assistant runs as a Home Assistant add-on, the TV reaches it through Home Assistant's
- * ingress with the sign-in it already has (Music Assistant trusts users who come through ingress).
- * Otherwise Music Assistant 2.7 and newer need a token, entered on the TV's admin page. Without
- * either, the TV shows only the next song. Network calls block; use them off the main thread.
+ * and jumping to a song in it. Music Assistant 2.7 and newer need a token for this, created in
+ * Music Assistant and entered on the TV's admin page, where it can be removed at any time. The TV
+ * never uses its Home Assistant sign-in for Music Assistant. Without a token, the TV shows only the
+ * next song. Network calls block; use them off the main thread.
  */
 object MaApi {
     private const val TAG = "MaApi"
@@ -43,63 +41,6 @@ object MaApi {
         return "http://$host:8095"
     }
 
-    // ---------------------------------------------------------------- through Home Assistant
-
-    /** The add-on's ingress path ("/api/hassio_ingress/…"), "" if Music Assistant isn't an add-on. */
-    @Volatile private var ingressEntry: String? = null
-    @Volatile private var ingressSession: Pair<String, Long>? = null
-
-    private fun ws(msg: JSONObject): Any? = runCatching { uk.co.tsasystems.tvhub.ha.HaAuth.wsAll(listOf(msg)).first() }
-        .onFailure { Log.w(TAG, "${msg.optString("type")} ${msg.optString("endpoint")}: ${it.message}") }.getOrNull()
-
-    private fun ingressEntry(): String? {
-        ingressEntry?.let { return it.ifBlank { null } }
-        val panels = ws(JSONObject().put("type", "get_panels")) as? JSONObject ?: return null
-        var slug: String? = null
-        for (key in panels.keys()) {
-            val addon = panels.optJSONObject(key)?.optJSONObject("config")?.optString("addon").orEmpty()
-            if (addon.endsWith("music_assistant") || addon.endsWith("music_assistant_beta")) slug = addon
-        }
-        if (slug == null) { ingressEntry = ""; return null }
-        val info = ws(JSONObject().put("type", "supervisor/api").put("endpoint", "/addons/$slug/info").put("method", "get")) as? JSONObject
-        val entry = info?.optString("ingress_entry").orEmpty()
-        ingressEntry = entry
-        return entry.ifBlank { null }
-    }
-
-    /** An ingress session for the TV's Home Assistant user (they last 15 minutes; renewed at 10). */
-    private fun ingressSession(renew: Boolean = false): String? {
-        val now = System.currentTimeMillis()
-        ingressSession?.let { (id, at) -> if (!renew && now - at < 10 * 60_000) return id }
-        val res = ws(JSONObject().put("type", "supervisor/api").put("endpoint", "/ingress/session").put("method", "post")) as? JSONObject
-        val id = res?.optString("session")?.ifBlank { null } ?: return null
-        ingressSession = id to now
-        return id
-    }
-
-    private fun viaIngress(body: JSONObject, retried: Boolean = false): Any? {
-        if (!Prefs.haConfigured) return null
-        val entry = ingressEntry() ?: return null
-        val session = ingressSession(renew = retried) ?: return null
-        val req = Request.Builder().url(Prefs.haUrl.trimEnd('/') + entry.trimEnd('/') + "/api")
-            .header("Cookie", "ingress_session=$session")
-            .post(body.toString().toRequestBody(JSON))
-            .build()
-        return runCatching {
-            HaApi.http.newCall(req).execute().use { r ->
-                when {
-                    r.code == 401 && !retried -> null.also { ingressSession = null }
-                    !r.isSuccessful -> { Log.w(TAG, "ingress ${body.optString("command")}: HTTP ${r.code}"); null }
-                    else -> parse(r.body?.string().orEmpty())
-                }
-            }
-        }.onFailure { Log.w(TAG, "ingress ${body.optString("command")} failed: ${it.message}") }.getOrNull()
-            ?: if (!retried && ingressSession == null) viaIngress(body, retried = true) else null
-    }
-
-    /** True when the TV reaches Music Assistant through Home Assistant (no token needed). */
-    val viaHomeAssistant: Boolean get() = !ingressEntry.isNullOrBlank()
-
     private fun parse(text0: String): Any {
         val text = text0.trim()
         return when {
@@ -109,11 +50,8 @@ object MaApi {
         }
     }
 
-    private fun call(command: String, args: JSONObject): Any? {
-        val body0 = JSONObject().put("message_id", System.nanoTime().toString()).put("command", command).put("args", args)
-        viaIngress(body0)?.let { return it }
-        return viaToken(command, body0)
-    }
+    private fun call(command: String, args: JSONObject): Any? =
+        viaToken(command, JSONObject().put("message_id", System.nanoTime().toString()).put("command", command).put("args", args))
 
     // ---------------------------------------------------------------- with a token
 
@@ -169,15 +107,12 @@ object MaApi {
 
     /** Checks the token and address (for the admin page). */
     fun test(): String {
-        val body = JSONObject().put("message_id", "test").put("command", "info").put("args", JSONObject())
-        val v = { r: Any? -> (r as? JSONObject)?.optString("server_version").orEmpty().let { if (it.isBlank()) "" else " $it" } }
-        viaIngress(body)?.let { return "Connected to Music Assistant${v(it)} through Home Assistant: no token needed" }
-        if (!hasToken) {
-            return if (ingressEntry().isNullOrBlank()) "Music Assistant isn't a Home Assistant add-on here, so the TV needs a token for the whole queue"
-            else "Home Assistant didn't let the TV through to Music Assistant (its user may need to be an administrator). A token works instead."
-        }
+        if (!hasToken) return "No token: the queue shows only the next song."
         val base = baseUrl() ?: return "Music Assistant's address isn't known yet"
+        val body = JSONObject().put("message_id", "test").put("command", "info").put("args", JSONObject())
         val r = viaToken("info", body) ?: return "Couldn't reach Music Assistant at $base with this token"
-        return "Connected to Music Assistant${v(r)} with the token"
+        val version = (r as? JSONObject)?.optString("server_version").orEmpty()
+        return "Connected to Music Assistant" + (if (version.isNotBlank()) " $version" else "") + " with the token"
     }
+
 }
